@@ -1,0 +1,16 @@
+// src/app/api/ai/suggest/route.ts
+import { suggestBeats } from "@/lib/ai/gemini-server";
+import { optionalId, readBody } from "../_shared";
+
+export async function POST(request: Request) {
+  const body = await readBody<{ guidance: string; chapterId?: unknown }>(request, ["guidance"]);
+  if (body instanceof Response) return body;
+  const chapterId = optionalId(body.chapterId);
+  if (!chapterId) return Response.json({ error: "chapterId wajib." }, { status: 400 });
+  try {
+    return Response.json({ options: await suggestBeats(chapterId, body.guidance) });
+  } catch (error) {
+    console.error("Gagal membuat usulan:", error);
+    return Response.json({ error: "Usulan AI gagal. Coba lagi." }, { status: 502 });
+  }
+}

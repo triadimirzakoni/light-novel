@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { renderLoreContext, type LoreMode, type StoryContext } from "@/lib/ai/lore";
 import { NOVEL_SEED } from "./seed-data";
 import { STAGES, type StageKey } from "./stages";
+import { htmlToText } from "@/lib/text";
 
 const MAX_STORY_SO_FAR = 15;
 
@@ -109,7 +110,12 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   }
 
   const withMemory = priorFinals.filter((c) => c.memory);
-  const lastMemory = priorFinals.at(-1)?.memory;
+  const lastFinal = priorFinals.at(-1);
+  // Fakta kontinuitas = memori AI chapter final terakhir + catatan penulis di chapter itu.
+  const continuity = [
+    ...toStringArray(lastFinal?.memory?.facts),
+    ...(lastFinal?.stateChanges.filter((sc) => sc.kind === "NOTE" && sc.note).map((sc) => sc.note!) ?? []),
+  ];
 
   return {
     projectTitle: project.title,
@@ -139,7 +145,7 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
       .filter((r) => !knownRevealIds.has(r.id))
       .map(({ id, order, text }) => ({ id, order, text })),
     storySoFar: withMemory.slice(-MAX_STORY_SO_FAR).map((c) => ({ title: c.title, summary: c.memory!.summary })),
-    continuity: toStringArray(lastMemory?.facts),
+    continuity: [...new Set(continuity)],
   };
 }
 
@@ -153,4 +159,29 @@ export async function buildLoreContext(mode: LoreMode, chapterId?: string): Prom
     ctx = seedStoryContext();
   }
   return renderLoreContext(ctx, mode);
+}
+
+/**
+ * Akhir prosa chapter sebelumnya (berdasarkan posisi di sub-arc), untuk menyambung
+ * adegan pertama chapter ini dengan mulus. Kosong bila tidak ada.
+ */
+export async function getPreviousChapterTail(chapterId: string, maxChars = 3000): Promise<string> {
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    include: { subArc: { include: { arc: true } } },
+  });
+  if (!chapter?.subArc || !chapter.projectId) return "";
+  const chapters = await prisma.chapter.findMany({
+    where: { projectId: chapter.projectId, subArcId: { not: null }, id: { not: chapterId } },
+    select: { proseContent: true, order: true, createdAt: true, subArc: { select: { order: true, arc: { select: { order: true } } } } },
+  });
+  const key = (c: { order: number; createdAt: Date; subArc: { order: number; arc: { order: number } } | null }) =>
+    [c.subArc!.arc.order, c.subArc!.order, c.order, c.createdAt.getTime()] as PosKey;
+  const current = key(chapter);
+  const previous = chapters
+    .filter((c) => c.proseContent.trim() && compareKeys(key(c), current) < 0)
+    .sort((a, b) => compareKeys(key(a), key(b)))
+    .at(-1);
+  if (!previous) return "";
+  return htmlToText(previous.proseContent).slice(-maxChars);
 }

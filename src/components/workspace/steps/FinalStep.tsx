@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Lock, Unlock } from "lucide-react";
+import { Loader2, Lock, RefreshCw, Unlock } from "lucide-react";
+import { regenerateMemory, updateMemory } from "@/app/actions/story";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
 import type { FinalOptions, StateChangeDTO } from "@/lib/story/types";
 import { ProseView } from "../ProseEditor";
 
 export function FinalStep({
+  chapterId,
   prose,
   locked,
   assigned,
@@ -16,6 +18,7 @@ export function FinalStep({
   onFinalize,
   onReopen,
 }: {
+  chapterId: string;
   prose: string;
   locked: boolean;
   assigned: boolean;
@@ -95,19 +98,7 @@ export function FinalStep({
           </div>
         )}
 
-        {memory && (
-          <div className="rounded-lg border border-zinc-800 p-3 text-sm">
-            <p className="mb-1 text-xs uppercase tracking-wider text-zinc-500">Memori chapter (dipakai AI di chapter berikutnya)</p>
-            <p className="text-zinc-300">{memory.summary}</p>
-            {memory.facts.length > 0 && (
-              <ul className="mt-2 list-disc space-y-0.5 pl-5 text-zinc-400">
-                {memory.facts.map((f, i) => (
-                  <li key={i}>{f}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        <MemoryPanel chapterId={chapterId} initial={memory} />
 
         <ProseView html={prose} />
         {error && <p className="text-sm text-red-400">{error}</p>}
@@ -205,6 +196,97 @@ export function FinalStep({
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Lock size={14} />} Finalkan chapter
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Memori chapter: dibuat AI saat final, bisa diedit penulis atau dibuat ulang. */
+function MemoryPanel({ chapterId, initial }: { chapterId: string; initial: { summary: string; facts: string[] } | null }) {
+  const [memory, setMemory] = useState(initial);
+  const [editing, setEditing] = useState(false);
+  const [summary, setSummary] = useState(initial?.summary ?? "");
+  const [facts, setFacts] = useState(initial?.facts.join("\n") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const regenerate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const m = await regenerateMemory(chapterId);
+      setMemory(m);
+      setSummary(m.summary);
+      setFacts(m.facts.join("\n"));
+    } catch {
+      setError("Memori gagal dibuat. Coba lagi.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    setBusy(true);
+    const list = facts.split("\n").map((l) => l.trim()).filter(Boolean);
+    await updateMemory(chapterId, summary, list);
+    setMemory({ summary, facts: list });
+    setEditing(false);
+    setBusy(false);
+  };
+
+  return (
+    <div className="rounded-lg border border-zinc-800 p-3 text-sm">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <p className="flex-1 text-xs uppercase tracking-wider text-zinc-500">Memori chapter (dibaca AI di chapter berikutnya)</p>
+        {!editing && memory && (
+          <button onClick={() => setEditing(true)} className="text-xs text-zinc-400 hover:text-zinc-200">
+            Edit
+          </button>
+        )}
+        <button onClick={regenerate} disabled={busy} className="flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300 disabled:opacity-40">
+          {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+          {memory ? "Buat ulang" : "Buat memori"}
+        </button>
+      </div>
+      {error && <p className="mb-2 text-red-400">{error}</p>}
+      {!memory && !error && (
+        <p className="text-amber-300">Memori belum ada (AI gagal atau belum dijalankan). Tanpa memori, AI tidak tahu ringkasan chapter ini.</p>
+      )}
+      {memory && !editing && (
+        <>
+          <p className="text-zinc-300">{memory.summary}</p>
+          {memory.facts.length > 0 && (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-zinc-400">
+              {memory.facts.map((f, i) => (
+                <li key={i}>{f}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {editing && (
+        <div className="space-y-2">
+          <textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            className="field-sizing-content min-h-20 w-full rounded-md border border-zinc-800 bg-zinc-950 p-2 outline-none focus:border-emerald-700"
+            aria-label="Ringkasan"
+          />
+          <textarea
+            value={facts}
+            onChange={(e) => setFacts(e.target.value)}
+            className="field-sizing-content min-h-24 w-full rounded-md border border-zinc-800 bg-zinc-950 p-2 outline-none focus:border-emerald-700"
+            aria-label="Fakta kontinuitas, satu per baris"
+          />
+          <div className="flex gap-2">
+            <button onClick={save} disabled={busy} className="rounded-md bg-emerald-700 px-3 py-1 text-xs text-white">
+              Simpan
+            </button>
+            <button onClick={() => setEditing(false)} className="px-3 py-1 text-xs text-zinc-400">
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

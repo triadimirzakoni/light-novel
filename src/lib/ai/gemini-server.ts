@@ -1,10 +1,22 @@
 // src/lib/ai/gemini-server.ts
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { BASE_SYSTEM_PROMPT, REVIEW_SYSTEM_PROMPT, REVISION_SYSTEM_PROMPT } from "./prompts";
-import { buildLoreContext } from "@/lib/story/context";
-import { REVIEW_CATEGORIES, type BeatInputKey, type ReviewNote } from "@/lib/story/types";
-import { fakeProse, fakeReview, fakeRevision, isFakeAI } from "./fake";
+import {
+  BASE_SYSTEM_PROMPT,
+  MEMORY_SYSTEM_PROMPT,
+  REVIEW_SYSTEM_PROMPT,
+  REVISION_SYSTEM_PROMPT,
+  SUGGEST_SYSTEM_PROMPT,
+} from "./prompts";
+import { buildLoreContext, getPreviousChapterTail } from "@/lib/story/context";
+import {
+  REVIEW_CATEGORIES,
+  type BeatInputKey,
+  type MemoryDTO,
+  type ReviewNote,
+  type SuggestionOption,
+} from "@/lib/story/types";
+import { fakeMemory, fakeProse, fakeReview, fakeRevision, fakeSuggestions, isFakeAI } from "./fake";
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -53,9 +65,11 @@ export function streamProse(draft: string, previousProse: string, chapterId?: st
       generationConfig: { temperature: 0.7, topP: 0.9 },
     });
 
-    // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang
-    const finalPrompt = previousProse.trim()
-      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${previousProse.slice(-3000)}\n\n---\n\n${BEAT_HEADERS[input]}:\n${draft}`
+    // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang.
+    // Adegan pertama sebuah chapter menyambung dari akhir chapter sebelumnya.
+    const context = previousProse.trim() || (chapterId ? await getPreviousChapterTail(chapterId) : "");
+    const finalPrompt = context.trim()
+      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${BEAT_HEADERS[input]}:\n${draft}`
       : `${BEAT_HEADERS[input]}:\n${draft}`;
 
     const result = await model.generateContentStream(finalPrompt);
@@ -122,4 +136,60 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string): P
   const response = await model.generateContent(`CHAPTER TO REVIEW:\n${numbered}`);
   const raw = response.response.text().replace(/^\s*```(?:json)?|```\s*$/g, "");
   return normalizeNotes(JSON.parse(raw));
+}
+
+function parseJson(text: string): unknown {
+  return JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, ""));
+}
+
+/** Memori chapter final: ringkasan + fakta kontinuitas untuk chapter berikutnya. */
+export async function generateMemory(
+  args: { prose: string; previousFacts: string[]; authorNotes: string[] },
+  chapterId?: string,
+): Promise<MemoryDTO> {
+  if (isFakeAI()) return fakeMemory(args.prose, args.authorNotes);
+  const model = getClient().getGenerativeModel({
+    model: "gemini-3.5-flash",
+    systemInstruction: MEMORY_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
+    generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+  });
+  const prompt = [
+    `[CONTINUITY FACTS BEFORE THIS CHAPTER]:\n${args.previousFacts.map((f) => `- ${f}`).join("\n") || "- (none)"}`,
+    `[AUTHOR'S NOTES FOR THIS CHAPTER]:\n${args.authorNotes.map((f) => `- ${f}`).join("\n") || "- (none)"}`,
+    `[FINAL CHAPTER]:\n${args.prose}`,
+  ].join("\n\n");
+  const raw = parseJson((await model.generateContent(prompt)).response.text()) as Record<string, unknown>;
+  const facts = Array.isArray(raw.facts)
+    ? raw.facts.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+    : [];
+  return { summary: typeof raw.summary === "string" ? raw.summary.trim() : "", facts: facts.slice(0, 20) };
+}
+
+/** Tiga usulan isi chapter berikutnya, masing-masing berupa daftar adegan garis besar. */
+export async function suggestBeats(chapterId: string, guidance: string): Promise<SuggestionOption[]> {
+  if (isFakeAI()) return fakeSuggestions(guidance);
+  const model = getClient().getGenerativeModel({
+    model: "gemini-3.5-flash",
+    systemInstruction: SUGGEST_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
+    generationConfig: { temperature: 0.9, responseMimeType: "application/json" },
+  });
+  const tail = await getPreviousChapterTail(chapterId, 2000);
+  const prompt = [
+    tail ? `[END OF THE PREVIOUS CHAPTER]:\n${tail}` : "[This is the first chapter written so far.]",
+    guidance.trim() ? `[AUTHOR GUIDANCE]:\n${guidance.trim()}` : "",
+    "Propose the next chapter.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const raw = parseJson((await model.generateContent(prompt)).response.text()) as { options?: unknown };
+  const options = Array.isArray(raw.options) ? raw.options : [];
+  return options.slice(0, 5).flatMap((o): SuggestionOption[] => {
+    if (!o || typeof o !== "object") return [];
+    const r = o as Record<string, unknown>;
+    const beats = Array.isArray(r.beats)
+      ? r.beats.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+      : [];
+    if (!beats.length) return [];
+    return [{ title: String(r.title ?? "Usulan"), pitch: String(r.pitch ?? ""), beats }];
+  });
 }

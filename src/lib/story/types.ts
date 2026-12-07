@@ -54,3 +54,7 @@ export type FinalOptions = {
 export type SubArcOption = { id: string; label: string };
 
 export const REVIEW_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC", "SPOILER", "CONTINUITY", "PACING", "PROSE"];
+
+export type SuggestionOption = { title: string; pitch: string; beats: string[] };
+
+export type MemoryDTO = { summary: string; facts: string[] };

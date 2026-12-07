@@ -1,7 +1,7 @@
 // src/lib/ai/fake.ts
 // AI tiruan untuk menguji tampilan tanpa memakai kuota Gemini.
 // Hanya aktif bila AI_FAKE=1 DAN bukan production, jadi tidak pernah jalan di Vercel.
-import type { ReviewNote } from "@/lib/story/types";
+import type { MemoryDTO, ReviewNote, SuggestionOption } from "@/lib/story/types";
 
 export function isFakeAI(): boolean {
   return process.env.AI_FAKE === "1" && process.env.NODE_ENV !== "production";
@@ -47,4 +47,19 @@ export function fakeReview(paragraphs: string[]): ReviewNote[] {
       selected: false,
     },
   ];
+}
+
+export function fakeMemory(prose: string, authorNotes: string[]): MemoryDTO {
+  return {
+    summary: `[FAKE AI] Ringkasan chapter (${prose.length} karakter).`,
+    facts: ["[FAKE AI] Kelima tokoh masih di jembatan.", ...authorNotes],
+  };
+}
+
+export function fakeSuggestions(guidance: string): SuggestionOption[] {
+  return [1, 2, 3].map((n) => ({
+    title: `[FAKE AI] Usulan ${n}`,
+    pitch: guidance ? `Mengikuti arahan: ${guidance}` : "Usulan tiruan untuk pengujian.",
+    beats: [`Adegan ${n}a: Julian mengamati kabut`, `Adegan ${n}b: Sebastian menyindir Kael`],
+  }));
 }

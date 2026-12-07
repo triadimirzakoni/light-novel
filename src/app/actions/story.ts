@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAuth } from "@/lib/auth/server";
 import { STAGES, type StageKey } from "@/lib/story/stages";
-import type { BeatDTO, ChapterStepKey, ReviewState, StateChangeDTO } from "@/lib/story/types";
+import type { BeatDTO, ChapterStepKey, MemoryDTO, ReviewState, StateChangeDTO } from "@/lib/story/types";
+import { getStoryContext } from "@/lib/story/context";
+import { generateMemory } from "@/lib/ai/gemini-server";
+import { htmlToText } from "@/lib/text";
 
 const MAX_TEXT = 200_000;
 const STEPS: ChapterStepKey[] = ["PLAN", "DRAFT", "FORGED", "AI_REVIEWED", "AI_REVISED", "AUTHOR_REVIEW", "FINAL"];
@@ -160,7 +163,7 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
   await requireAuth();
   const chapterId = id(chapterIdInput);
   const chapter = await prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } });
-  if (chapter.step === "FINAL") return;
+  if (chapter.step === "FINAL") return { memory: null, memoryError: null };
   if (!chapter.subArcId) throw new Error("Tempatkan chapter ini ke sebuah sub-arc dulu sebelum difinalkan.");
 
   const stages = (changes.stages ?? []).filter((s) => STAGES.includes(s.stage as StageKey));
@@ -179,7 +182,54 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
     prisma.chapterVersion.create({ data: { chapterId, step: "FINAL", content: chapter.proseContent } }),
     prisma.chapter.update({ where: { id: chapterId }, data: { step: "FINAL" } }),
   ]);
+  // Memori dibuat setelah status tersimpan; bila AI gagal, chapter tetap final dan memori bisa dibuat ulang.
+  const memory = await buildMemory(chapterId).catch((error) => {
+    console.error("Gagal membuat memori chapter:", error);
+    return null;
+  });
   revalidatePath("/workspace");
+  return { memory, memoryError: memory ? null : "Memori chapter gagal dibuat. Coba tombol Buat ulang memori." };
+}
+
+async function buildMemory(chapterId: string): Promise<MemoryDTO> {
+  const chapter = await prisma.chapter.findUniqueOrThrow({ where: { id: chapterId }, include: { stateChanges: true } });
+  const ctx = await getStoryContext(chapterId);
+  const memory = await generateMemory(
+    {
+      prose: htmlToText(chapter.proseContent),
+      previousFacts: ctx.continuity,
+      authorNotes: chapter.stateChanges.filter((s) => s.kind === "NOTE" && s.note).map((s) => s.note!),
+    },
+    chapterId,
+  );
+  if (!memory.summary) throw new Error("AI tidak mengembalikan ringkasan.");
+  await prisma.chapterMemory.upsert({
+    where: { chapterId },
+    update: { summary: memory.summary, facts: memory.facts },
+    create: { chapterId, summary: memory.summary, facts: memory.facts },
+  });
+  return memory;
+}
+
+export async function regenerateMemory(chapterIdInput: string): Promise<MemoryDTO> {
+  await requireAuth();
+  const chapterId = id(chapterIdInput);
+  const memory = await buildMemory(chapterId);
+  revalidatePath(`/workspace/chapter/${chapterId}`);
+  return memory;
+}
+
+export async function updateMemory(chapterIdInput: string, summaryInput: string, factsInput: string[]) {
+  await requireAuth();
+  const chapterId = id(chapterIdInput);
+  const summary = text(summaryInput, 10_000).trim();
+  if (!Array.isArray(factsInput) || factsInput.length > 50) throw new Error("Daftar fakta tidak valid.");
+  const facts = factsInput.map((f) => text(f, 1000).trim()).filter(Boolean);
+  await prisma.chapterMemory.upsert({
+    where: { chapterId },
+    update: { summary, facts },
+    create: { chapterId, summary, facts },
+  });
 }
 
 export async function reopenChapter(chapterIdInput: string) {

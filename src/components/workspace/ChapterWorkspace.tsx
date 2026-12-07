@@ -31,6 +31,7 @@ import { ReviewStep } from "./steps/ReviewStep";
 import { ReviseStep } from "./steps/ReviseStep";
 import { AuthorStep } from "./steps/AuthorStep";
 import { FinalStep } from "./steps/FinalStep";
+import { SuggestPanel } from "./SuggestPanel";
 
 type Tab = "plan" | "forge" | "review" | "revise" | "author" | "final";
 
@@ -74,12 +75,10 @@ export default function ChapterWorkspace({
   chapter,
   finalOptions,
   subArcOptions,
-  suggestPanel,
 }: {
   chapter: ChapterDTO;
   finalOptions: FinalOptions;
   subArcOptions: SubArcOption[];
-  suggestPanel?: (args: { onUse: (beats: BeatDTO[]) => void }) => React.ReactNode;
 }) {
   const router = useRouter();
   const id = chapter.id;
@@ -251,12 +250,15 @@ export default function ChapterWorkspace({
             subArc={chapter.subArc}
             locked={locked}
             onNext={() => goTo("forge")}
-            suggestPanel={suggestPanel?.({
-              onUse: (suggested) => {
-                const kept = beats.filter((b) => b.content.trim() || b.forged);
-                onBeatsChange([...kept, ...suggested]);
-              },
-            })}
+            suggestPanel={
+              <SuggestPanel
+                chapterId={id}
+                onUse={(suggested) => {
+                  const kept = beats.filter((b) => b.content.trim() || b.forged);
+                  onBeatsChange([...kept, ...suggested]);
+                }}
+              />
+            }
           />
         )}
         {tab === "forge" && (
@@ -307,6 +309,7 @@ export default function ChapterWorkspace({
         )}
         {tab === "final" && (
           <FinalStep
+            chapterId={id}
             prose={prose}
             locked={locked}
             assigned={Boolean(chapter.subArc)}

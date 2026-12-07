@@ -1,6 +1,6 @@
 // src/lib/ai/api-client.ts
 // Dipakai di browser: memanggil /api/ai/* (server yang memegang API key).
-import type { BeatInputKey, ReviewNote } from "@/lib/story/types";
+import type { BeatInputKey, ReviewNote, SuggestionOption } from "@/lib/story/types";
 
 async function streamFrom(url: string, payload: unknown, onChunk: (text: string) => void, label: string): Promise<boolean> {
   try {
@@ -58,5 +58,26 @@ export async function requestReview(prose: string, chapterId: string): Promise<{
     return res.ok ? { notes: data.notes as ReviewNote[] } : { error: data.error ?? `HTTP ${res.status}` };
   } catch {
     return { error: "Review AI gagal. Cek koneksi." };
+  }
+}
+
+export async function requestSuggestions(
+  chapterId: string,
+  guidance: string,
+): Promise<{ options?: SuggestionOption[]; error?: string }> {
+  try {
+    const res = await fetch("/api/ai/suggest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chapterId, guidance }),
+    });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return {};
+    }
+    const data = await res.json();
+    return res.ok ? { options: data.options as SuggestionOption[] } : { error: data.error ?? `HTTP ${res.status}` };
+  } catch {
+    return { error: "Usulan AI gagal. Cek koneksi." };
   }
 }

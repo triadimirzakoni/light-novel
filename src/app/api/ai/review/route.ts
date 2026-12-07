@@ -1,5 +1,5 @@
 // src/app/api/ai/review/route.ts
-import { reviewChapter } from "@/lib/ai/gemini-server";
+import { isTransientAIError, reviewChapter } from "@/lib/ai/gemini-server";
 import { htmlToParagraphs } from "@/lib/text";
 import { optionalId, readBody } from "../_shared";
 
@@ -12,6 +12,6 @@ export async function POST(request: Request) {
     return Response.json({ notes: await reviewChapter(paragraphs, optionalId(body.chapterId)) });
   } catch (error) {
     console.error("Gagal review chapter:", error);
-    return Response.json({ error: "Review AI gagal. Coba lagi." }, { status: 502 });
+    return Response.json({ error: isTransientAIError(error) ? "Gemini sedang penuh. Tunggu 1-2 menit lalu coba lagi." : "Review AI gagal. Coba lagi." }, { status: 502 });
   }
 }

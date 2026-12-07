@@ -1,6 +1,6 @@
 // src/lib/ai/gemini-server.ts
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, type GenerativeModel, type ModelParams } from "@google/generative-ai";
 import {
   ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
@@ -49,6 +49,45 @@ function getClient() {
   return new GoogleGenerativeAI(apiKey);
 }
 
+// Model cadangan bila model utama sedang penuh (503) atau kena limit sesaat.
+const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3-flash-preview"];
+
+/** Error sementara dari Gemini (penuh, limit, gangguan server) yang layak dicoba ulang. */
+export function isTransientAIError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return /\[(429|500|502|503|504)\b|overloaded|unavailable|RESOURCE_EXHAUSTED|high demand/i.test(msg);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Sama seperti getGenerativeModel, tetapi generateContent/generateContentStream
+ * dicoba ulang saat error sementara, lalu pindah ke model cadangan.
+ */
+function resilientModel(params: ModelParams) {
+  const models = [params.model, ...FALLBACK_MODELS.filter((m) => m !== params.model)];
+  async function run<T>(call: (m: GenerativeModel) => Promise<T>): Promise<T> {
+    let last: unknown;
+    for (const name of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await call(getClient().getGenerativeModel({ ...params, model: name }));
+        } catch (error) {
+          last = error;
+          if (!isTransientAIError(error)) throw error;
+          console.warn(`Gemini ${name} sementara gagal (percobaan ${attempt + 1}), mencoba lagi.`);
+          await sleep(1000 * (attempt + 1));
+        }
+      }
+    }
+    throw last;
+  }
+  return {
+    generateContent: (prompt: string) => run((m) => m.generateContent(prompt)),
+    generateContentStream: (prompt: string) => run((m) => m.generateContentStream(prompt)),
+  };
+}
+
 // Mengubah async generator teks menjadi ReadableStream untuk Response.
 function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
   const encoder = new TextEncoder();
@@ -82,7 +121,7 @@ export function streamProse(draft: string, previousProse: string, chapterId?: st
       yield* fakeProse(draft);
       return;
     }
-    const model = getClient().getGenerativeModel({
+    const model = resilientModel({
       model: "gemini-3-flash-preview",
       systemInstruction: BASE_SYSTEM_PROMPT + "\n" + (await buildLoreContext("prose", chapterId)),
       generationConfig: { temperature: 0.7, topP: 0.9 },
@@ -107,7 +146,7 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
       yield* fakeRevision(proseToRevise, notes);
       return;
     }
-    const model = getClient().getGenerativeModel({
+    const model = resilientModel({
       model: "gemini-3.5-flash",
       systemInstruction: REVISION_SYSTEM_PROMPT + "\n" + (await buildLoreContext("revision", chapterId)),
       generationConfig: { temperature: notes.length ? 0.4 : 0.6, topP: 0.9 },
@@ -150,7 +189,7 @@ function normalizeNotes(raw: unknown): ReviewNote[] {
 
 export async function reviewChapter(paragraphs: string[], chapterId?: string): Promise<ReviewNote[]> {
   if (isFakeAI()) return fakeReview(paragraphs);
-  const model = getClient().getGenerativeModel({
+  const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: REVIEW_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
     generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
@@ -171,7 +210,7 @@ export async function generateMemory(
   chapterId?: string,
 ): Promise<MemoryDTO> {
   if (isFakeAI()) return fakeMemory(args.prose, args.authorNotes);
-  const model = getClient().getGenerativeModel({
+  const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: MEMORY_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
     generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
@@ -191,7 +230,7 @@ export async function generateMemory(
 /** Tiga usulan isi chapter berikutnya, masing-masing berupa daftar adegan garis besar. */
 export async function suggestBeats(chapterId: string, guidance: string): Promise<SuggestionOption[]> {
   if (isFakeAI()) return fakeSuggestions(guidance);
-  const model = getClient().getGenerativeModel({
+  const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: SUGGEST_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
     generationConfig: { temperature: 0.9, responseMimeType: "application/json" },
@@ -224,7 +263,7 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
 /** Arc Planner: usulan sub-arc untuk satu arc dari master plan. */
 export async function planSubArcs(arc: { id: string; title: string }, guidance: string): Promise<PlannedSubArc[]> {
   if (isFakeAI()) return fakeArcPlan(arc.title, guidance);
-  const model = getClient().getGenerativeModel({
+  const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: ARC_PLAN_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildArcPlanContext(arc.id)),
     generationConfig: { temperature: 0.8, responseMimeType: "application/json" },
@@ -256,7 +295,7 @@ export async function detectFinalChanges(chapterId: string, proseHtml: string): 
   if (isFakeAI()) {
     raw = fakeFinalDetect(characters.map((c) => c.name));
   } else {
-    const model = getClient().getGenerativeModel({
+    const model = resilientModel({
       model: "gemini-3.5-flash",
       systemInstruction: FINAL_DETECT_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + renderLoreContext(ctx, "qc"),
       generationConfig: { temperature: 0.1, responseMimeType: "application/json" },

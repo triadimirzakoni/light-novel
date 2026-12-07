@@ -26,20 +26,20 @@ async function streamFrom(url: string, payload: unknown, onChunk: (text: string)
   }
 }
 
-export function streamProse(draft: string, previousProse: string, onChunk: (text: string) => void) {
-  return streamFrom("/api/ai/forge", { draft, previousProse }, onChunk, "menghubungi The Forge");
+export function streamProse(draft: string, previousProse: string, chapterId: string, onChunk: (text: string) => void) {
+  return streamFrom("/api/ai/forge", { draft, previousProse, chapterId }, onChunk, "menghubungi The Forge");
 }
 
-export function streamRevision(prose: string, onChunk: (text: string) => void) {
-  return streamFrom("/api/ai/revise", { prose }, onChunk, "menghubungi The Editors Panel");
+export function streamRevision(prose: string, chapterId: string, onChunk: (text: string) => void) {
+  return streamFrom("/api/ai/revise", { prose, chapterId }, onChunk, "menghubungi The Editors Panel");
 }
 
-export async function runLogicQC(draft: string): Promise<string> {
+export async function runLogicQC(draft: string, chapterId: string): Promise<string> {
   try {
     const res = await fetch("/api/ai/qc", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ draft }),
+      body: JSON.stringify({ draft, chapterId }),
     });
     if (res.status === 401) {
       window.location.href = "/login";

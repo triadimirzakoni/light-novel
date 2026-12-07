@@ -2,7 +2,7 @@
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { BASE_SYSTEM_PROMPT, QC_SYSTEM_PROMPT, REVISION_SYSTEM_PROMPT } from "./prompts";
-import { buildLoreContext } from "./lore";
+import { buildLoreContext } from "@/lib/story/context";
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -29,11 +29,11 @@ function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
   });
 }
 
-export function streamProse(draft: string, previousProse: string) {
+export function streamProse(draft: string, previousProse: string, chapterId?: string) {
   return toStream(async function* () {
     const model = getClient().getGenerativeModel({
       model: "gemini-3-flash-preview",
-      systemInstruction: BASE_SYSTEM_PROMPT + "\n" + buildLoreContext("prose"),
+      systemInstruction: BASE_SYSTEM_PROMPT + "\n" + (await buildLoreContext("prose", chapterId)),
       generationConfig: { temperature: 0.7, topP: 0.9 },
     });
 
@@ -47,11 +47,11 @@ export function streamProse(draft: string, previousProse: string) {
   }, "Gagal menghubungi The Forge. Cek koneksi atau API Key.");
 }
 
-export function streamRevision(proseToRevise: string) {
+export function streamRevision(proseToRevise: string, chapterId?: string) {
   return toStream(async function* () {
     const model = getClient().getGenerativeModel({
       model: "gemini-3.5-flash",
-      systemInstruction: REVISION_SYSTEM_PROMPT + "\n" + buildLoreContext("revision"),
+      systemInstruction: REVISION_SYSTEM_PROMPT + "\n" + (await buildLoreContext("revision", chapterId)),
       generationConfig: { temperature: 0.6, topP: 0.9 },
     });
     const result = await model.generateContentStream(`[PROSE TO REVISE AND POLISH]:\n${proseToRevise}`);
@@ -59,11 +59,11 @@ export function streamRevision(proseToRevise: string) {
   }, "Gagal menghubungi The Editors Panel. Cek koneksi atau limit.");
 }
 
-export async function runLogicQC(draft: string): Promise<string> {
+export async function runLogicQC(draft: string, chapterId?: string): Promise<string> {
   try {
     const model = getClient().getGenerativeModel({
       model: "gemini-3.1-flash-lite",
-      systemInstruction: QC_SYSTEM_PROMPT + "\n" + buildLoreContext("qc"),
+      systemInstruction: QC_SYSTEM_PROMPT + "\n" + (await buildLoreContext("qc", chapterId)),
       generationConfig: { temperature: 0.1 },
     });
     const response = await model.generateContent(`Draft to analyze:\n${draft}`);

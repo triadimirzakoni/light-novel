@@ -7,11 +7,222 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ============================================================
+// ENUM
+// ============================================================
+
+/// Tahap kekuatan tokoh (Seeker lalu kedalaman Dreambound).
+enum Stage {
+  SEEKER
+  SHALLOW
+  DEEP
+  ABYSSAL
+  ETERNAL
+}
+
+enum PlanStatus {
+  PLANNED
+  IN_PROGRESS
+  DONE
+}
+
+/// Posisi chapter di alur kerja: rencana -> draf -> forge -> review AI -> revisi AI -> review penulis -> final.
+enum ChapterStep {
+  PLAN
+  DRAFT
+  FORGED
+  AI_REVIEWED
+  AI_REVISED
+  AUTHOR_REVIEW
+  FINAL
+}
+
+/// Cara penulis mengisi satu adegan.
+enum BeatInput {
+  DETAIL // ditulis kata per kata
+  OUTLINE // garis besar saja
+  AI_SUGGESTED // diambil dari usulan AI
+}
+
+enum StateChangeKind {
+  STAGE // tokoh naik tahap
+  REVEAL // rahasia terbuka ke pembaca
+  NOTE // perubahan lain (luka, barang, hubungan)
+}
+
+// ============================================================
+// PROYEK & LORE
+// ============================================================
+
+/// Satu novel. Semua lore, arc dan chapter berada di bawah proyek.
+model Project {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  loreSections LoreSection[]
+  characters   Character[]
+  reveals      Reveal[]
+  arcs         Arc[]
+  chapters     Chapter[]
+}
+
+/// Bagian lore berbentuk teks bebas: dunia, cost, geografi, sistem kekuatan, NPC.
+model LoreSection {
+  id        String  @id @default(uuid())
+  projectId String
+  key       String
+  order     Int
+  title     String
+  content   String  @db.Text
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+}
+
+model Character {
+  id         String  @id @default(uuid())
+  projectId  String
+  key        String
+  order      Int
+  name       String
+  profile    String  @db.Text
+  resonance  String  @db.Text
+  startStage Stage   @default(SEEKER)
+  /// Kemampuan per tahap: { "SEEKER": "...", "SHALLOW": "...", ... }
+  abilities  Json
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  stateChanges StateChange[]
+
+  @@unique([projectId, key])
+}
+
+/// Urutan informasi yang dibuka ke pembaca.
+model Reveal {
+  id        String  @id @default(uuid())
+  projectId String
+  order     Int
+  text      String  @db.Text
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  stateChanges StateChange[]
+
+  @@unique([projectId, order])
+}
+
+// ============================================================
+// STRUKTUR CERITA: Arc -> SubArc -> Chapter -> Beat
+// ============================================================
+
+model Arc {
+  id        String     @id @default(uuid())
+  projectId String
+  order     Int
+  title     String
+  summary   String     @db.Text
+  /// Rencana alur arc dari penulis (boleh kosong).
+  outline   String?    @db.Text
+  status    PlanStatus @default(PLANNED)
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  subArcs SubArc[]
+
+  @@unique([projectId, order])
+}
+
+model SubArc {
+  id     String     @id @default(uuid())
+  arcId  String
+  order  Int
+  title  String
+  goal   String     @db.Text
+  status PlanStatus @default(PLANNED)
+  arc    Arc        @relation(fields: [arcId], references: [id], onDelete: Cascade)
+
+  chapters Chapter[]
+
+  @@unique([arcId, order])
+}
+
 model Chapter {
-  id           String   @id @default(uuid())
+  id           String      @id @default(uuid())
   title        String
-  draftContent String   @db.Text
-  proseContent String   @db.Text
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  draftContent String      @db.Text
+  proseContent String      @db.Text
+  /// Kosong untuk chapter lama; seed menautkannya ke proyek.
+  projectId    String?
+  /// Kosong = belum dimasukkan ke sub-arc mana pun.
+  subArcId     String?
+  /// Urutan di dalam sub-arc.
+  order        Int         @default(0)
+  step         ChapterStep @default(DRAFT)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  subArc  SubArc?  @relation(fields: [subArcId], references: [id], onDelete: SetNull)
+
+  beats        Beat[]
+  memory       ChapterMemory?
+  versions     ChapterVersion[]
+  stateChanges StateChange[]
+}
+
+/// Satu adegan di dalam chapter.
+model Beat {
+  id        String    @id @default(uuid())
+  chapterId String
+  order     Int
+  input     BeatInput @default(DETAIL)
+  /// Tulisan penulis (detail atau garis besar).
+  content   String    @db.Text
+  /// Hasil forge AI untuk adegan ini.
+  forged    String    @default("") @db.Text
+  chapter   Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, order])
+}
+
+/// Memori yang dibuat AI saat chapter final, dipakai untuk chapter berikutnya.
+model ChapterMemory {
+  chapterId String   @id
+  summary   String   @db.Text
+  /// Fakta kontinuitas: daftar kalimat (luka, barang, siapa tahu apa).
+  facts     Json
+  updatedAt DateTime @updatedAt
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+}
+
+/// Riwayat isi chapter di tiap langkah.
+model ChapterVersion {
+  id        String      @id @default(uuid())
+  chapterId String
+  step      ChapterStep
+  content   String      @db.Text
+  note      String?
+  createdAt DateTime    @default(now())
+  chapter   Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, createdAt])
+}
+
+/// Perubahan status cerita yang terjadi di sebuah chapter (berlaku setelah chapter itu final).
+model StateChange {
+  id          String          @id @default(uuid())
+  chapterId   String
+  kind        StateChangeKind
+  characterId String?
+  stage       Stage?
+  revealId    String?
+  note        String?         @db.Text
+  createdAt   DateTime        @default(now())
+
+  chapter   Chapter    @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  character Character? @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  reveal    Reveal?    @relation(fields: [revealId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
 }

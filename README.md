@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Director's Forge
 
-## Getting Started
+Meja kerja menulis light novel: draf kasar (Indonesia/Inggris) diubah AI (Gemini) menjadi prosa novel Inggris, dicek konsistensi lore-nya, lalu direvisi.
 
-First, run the development server:
+## Struktur cerita
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Project (novel) -> Arc -> Sub-arc -> Chapter -> Beat (adegan)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Lore** (dunia, sistem kekuatan, tokoh, NPC, urutan rahasia) disimpan di database. Isi awalnya dari papan tulis master plan di Canva: `src/lib/story/seed-data.ts`.
+- **Posisi cerita dihitung otomatis** dari chapter yang sudah `FINAL`: tahap kekuatan tiap tokoh dan rahasia yang sudah terbuka diambil dari `StateChange` di chapter-chapter sebelumnya. AI hanya diberi kekuatan dan rahasia yang memang sudah boleh muncul.
+- **Memori chapter** (`ChapterMemory`): ringkasan dan fakta kontinuitas tiap chapter final, dipakai sebagai konteks chapter berikutnya.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Salin `.env.example`. Variabel yang dibutuhkan:
 
-## Learn More
+| Nama | Isi |
+|---|---|
+| `DATABASE_URL` | URL Postgres |
+| `GEMINI_API_KEY` | API key Gemini (server saja, **tanpa** `NEXT_PUBLIC_`) |
+| `APP_PASSWORD` | password untuk masuk ke web |
+| `AUTH_SECRET` | string acak minimal 16 karakter |
 
-To learn more about Next.js, take a look at the following resources:
+## Menjalankan lokal
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm install
+npx prisma dev --name light-novel --detach   # Postgres lokal; salin URL-nya ke .env sebagai DATABASE_URL
+npm run db:push
+npm run db:seed
+npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploy (Vercel) setelah skema berubah
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Isi environment variables di Vercel (lihat tabel di atas).
+2. Dari laptop, dengan `DATABASE_URL` mengarah ke database production:
+   ```bash
+   npm run db:push   # menambah tabel/kolom baru; data lama tidak dihapus
+   npm run db:seed   # mengisi lore awal; aman diulang, tidak menimpa data yang sudah ada
+   ```
+3. Deploy seperti biasa.

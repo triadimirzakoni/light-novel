@@ -124,7 +124,7 @@ export default function DraftEditor() {
     let currentStream = prose.trim() ? prose.trim() + "<p></p>" : "";
     editor?.commands.setContent(currentStream);
 
-    await streamProse(draft, prose, (chunk) => {
+    await streamProse(draft, prose, chapterId, (chunk) => {
       currentStream += chunk;
       editor?.commands.setContent(currentStream);
       setProse(currentStream);
@@ -144,7 +144,7 @@ export default function DraftEditor() {
     editor?.commands.setContent("");
     
     let currentStream = "";
-    await streamRevision(proseToRevise, (chunk) => {
+    await streamRevision(proseToRevise, chapterId, (chunk) => {
       currentStream += chunk;
       editor?.commands.setContent(currentStream);
       setProse(currentStream);
@@ -157,7 +157,7 @@ export default function DraftEditor() {
   const handleLoreQC = async () => {
     if (!draft.trim()) return;
     setIsCheckingQC(true);
-    const result = await runLogicQC(draft);
+    const result = await runLogicQC(draft, chapterId);
     setQcResult(result);
     setIsCheckingQC(false);
   };

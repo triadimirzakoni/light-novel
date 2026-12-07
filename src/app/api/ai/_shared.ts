@@ -29,6 +29,11 @@ export async function readBody<T extends Record<string, unknown>>(
   return body as T;
 }
 
+/** chapterId opsional: hanya diterima bila berupa teks pendek. */
+export function optionalId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= 100 ? value : undefined;
+}
+
 export const textStreamHeaders = {
   "Content-Type": "text/plain; charset=utf-8",
   "Cache-Control": "no-store",

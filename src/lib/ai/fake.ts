@@ -1,7 +1,7 @@
 // src/lib/ai/fake.ts
 // AI tiruan untuk menguji tampilan tanpa memakai kuota Gemini.
 // Hanya aktif bila AI_FAKE=1 DAN bukan production, jadi tidak pernah jalan di Vercel.
-import type { MemoryDTO, ReviewNote, SuggestionOption } from "@/lib/story/types";
+import type { MemoryDTO, PlannedSubArc, ReviewNote, SuggestionOption } from "@/lib/story/types";
 
 export function isFakeAI(): boolean {
   return process.env.AI_FAKE === "1" && process.env.NODE_ENV !== "production";
@@ -61,5 +61,12 @@ export function fakeSuggestions(guidance: string): SuggestionOption[] {
     title: `[FAKE AI] Usulan ${n}`,
     pitch: guidance ? `Mengikuti arahan: ${guidance}` : "Usulan tiruan untuk pengujian.",
     beats: [`Adegan ${n}a: Julian mengamati kabut`, `Adegan ${n}b: Sebastian menyindir Kael`],
+  }));
+}
+
+export function fakeArcPlan(arcTitle: string, guidance: string): PlannedSubArc[] {
+  return ["Pembuka", "Titik Balik", "Harga yang Dibayar"].map((t, i) => ({
+    title: `[FAKE AI] ${t}`,
+    goal: `Sub-arc tiruan ${i + 1} untuk ${arcTitle}.${guidance ? ` Arahan: ${guidance}` : ""}`,
   }));
 }

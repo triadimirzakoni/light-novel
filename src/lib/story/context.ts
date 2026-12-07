@@ -21,7 +21,7 @@ function toStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
-function toAbilities(value: unknown): Partial<Record<StageKey, string>> {
+export function toAbilities(value: unknown): Partial<Record<StageKey, string>> {
   const out: Partial<Record<StageKey, string>> = {};
   if (value && typeof value === "object") {
     for (const s of STAGES) {
@@ -184,4 +184,43 @@ export async function getPreviousChapterTail(chapterId: string, maxChars = 3000)
     .at(-1);
   if (!previous) return "";
   return htmlToText(previous.proseContent).slice(-maxChars);
+}
+
+/**
+ * Konteks untuk Arc Planner: lore lengkap (termasuk rahasia terkunci, hanya untuk penulis),
+ * arc yang direncanakan, arc-arc sebelumnya beserta sub-arcnya, dan sub-arc yang sudah ada.
+ */
+export async function buildArcPlanContext(arcId: string): Promise<string> {
+  const arc = await prisma.arc.findUniqueOrThrow({
+    where: { id: arcId },
+    include: { subArcs: { orderBy: { order: "asc" } } },
+  });
+  const arcs = await prisma.arc.findMany({
+    where: { projectId: arc.projectId },
+    orderBy: { order: "asc" },
+    include: { subArcs: { orderBy: { order: "asc" } } },
+  });
+  const base = await getStoryContext();
+  const ctx: StoryContext = {
+    ...base,
+    arc: { order: arc.order, title: arc.title, summary: arc.summary, outline: arc.outline },
+    subArc: null,
+    upcomingSubArcs: [],
+    upcomingArcs: arcs.filter((a) => a.order > arc.order).map((a) => `${a.title} (${a.summary})`),
+  };
+  const earlier = arcs
+    .filter((a) => a.order < arc.order)
+    .map((a) =>
+      [`- Arc ${a.order}: ${a.title} — ${a.summary}`, ...a.subArcs.map((s) => `  - ${a.order}.${s.order} ${s.title}: ${s.goal}`)].join(
+        "\n",
+      ),
+    );
+  const existing = arc.subArcs.map((s) => `- ${arc.order}.${s.order} ${s.title}: ${s.goal}`);
+  return [
+    renderLoreContext(ctx, "qc"),
+    earlier.length ? `=== EARLIER ARCS AND THEIR SUB-ARCS ===\n${earlier.join("\n")}` : "",
+    `=== SUB-ARCS ALREADY IN THE ARC BEING PLANNED ===\n${existing.join("\n") || "- (none yet)"}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

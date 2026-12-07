@@ -58,3 +58,46 @@ export const REVIEW_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC"
 export type SuggestionOption = { title: string; pitch: string; beats: string[] };
 
 export type MemoryDTO = { summary: string; facts: string[] };
+
+// ---------------- Halaman Lore ----------------
+
+export type PlanStatusKey = "PLANNED" | "IN_PROGRESS" | "DONE";
+export const PLAN_STATUSES: PlanStatusKey[] = ["PLANNED", "IN_PROGRESS", "DONE"];
+export const PLAN_STATUS_LABEL: Record<PlanStatusKey, string> = {
+  PLANNED: "Rencana",
+  IN_PROGRESS: "Sedang ditulis",
+  DONE: "Selesai",
+};
+
+/** Usulan sub-arc dari Arc Planner. */
+export type PlannedSubArc = { title: string; goal: string };
+
+export type LoreSectionDTO = { id: string; title: string; content: string };
+export type CharacterDTO = {
+  id: string;
+  name: string;
+  profile: string;
+  resonance: string;
+  startStage: StageKey;
+  abilities: Partial<Record<StageKey, string>>;
+  /** Jumlah perubahan tahap tercatat di chapter final. */
+  stageChanges: number;
+};
+export type RevealDTO = { id: string; order: number; text: string; revealedIn: string[] };
+export type SubArcDTO = { id: string; order: number; title: string; goal: string; status: PlanStatusKey; chapters: number };
+export type ArcDTO = {
+  id: string;
+  order: number;
+  title: string;
+  summary: string;
+  outline: string;
+  status: PlanStatusKey;
+  subArcs: SubArcDTO[];
+};
+export type LoreBoardData = {
+  projectTitle: string;
+  sections: LoreSectionDTO[];
+  characters: CharacterDTO[];
+  reveals: RevealDTO[];
+  arcs: ArcDTO[];
+};

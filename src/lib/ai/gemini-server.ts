@@ -2,21 +2,23 @@
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
+  ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
   MEMORY_SYSTEM_PROMPT,
   REVIEW_SYSTEM_PROMPT,
   REVISION_SYSTEM_PROMPT,
   SUGGEST_SYSTEM_PROMPT,
 } from "./prompts";
-import { buildLoreContext, getPreviousChapterTail } from "@/lib/story/context";
+import { buildArcPlanContext, buildLoreContext, getPreviousChapterTail } from "@/lib/story/context";
 import {
   REVIEW_CATEGORIES,
   type BeatInputKey,
   type MemoryDTO,
+  type PlannedSubArc,
   type ReviewNote,
   type SuggestionOption,
 } from "@/lib/story/types";
-import { fakeMemory, fakeProse, fakeReview, fakeRevision, fakeSuggestions, isFakeAI } from "./fake";
+import { fakeArcPlan, fakeMemory, fakeProse, fakeReview, fakeRevision, fakeSuggestions, isFakeAI } from "./fake";
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -191,5 +193,27 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
       : [];
     if (!beats.length) return [];
     return [{ title: String(r.title ?? "Usulan"), pitch: String(r.pitch ?? ""), beats }];
+  });
+}
+
+/** Arc Planner: usulan sub-arc untuk satu arc dari master plan. */
+export async function planSubArcs(arc: { id: string; title: string }, guidance: string): Promise<PlannedSubArc[]> {
+  if (isFakeAI()) return fakeArcPlan(arc.title, guidance);
+  const model = getClient().getGenerativeModel({
+    model: "gemini-3.5-flash",
+    systemInstruction: ARC_PLAN_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildArcPlanContext(arc.id)),
+    generationConfig: { temperature: 0.8, responseMimeType: "application/json" },
+  });
+  const prompt = guidance.trim()
+    ? `[AUTHOR GUIDANCE]:\n${guidance.trim()}\n\nPlan the sub-arcs for this arc.`
+    : "Plan the sub-arcs for this arc.";
+  const raw = parseJson((await model.generateContent(prompt)).response.text()) as { subArcs?: unknown };
+  const list = Array.isArray(raw.subArcs) ? raw.subArcs : [];
+  return list.slice(0, 10).flatMap((o): PlannedSubArc[] => {
+    if (!o || typeof o !== "object") return [];
+    const r = o as Record<string, unknown>;
+    const title = typeof r.title === "string" ? r.title.trim().slice(0, 200) : "";
+    const goal = typeof r.goal === "string" ? r.goal.trim().slice(0, 4000) : "";
+    return title ? [{ title, goal }] : [];
   });
 }

@@ -1,13 +1,25 @@
 // src/app/lore/page.tsx
+// Master plan cerita: arc, sub-arc (dengan Arc Planner AI), lore dunia, tokoh, dan rahasia.
+import { redirect } from "next/navigation";
+import { isAuthenticated } from "@/lib/auth/server";
+import { getLoreBoardData } from "@/lib/story/queries";
+import { LoreBoard } from "@/components/lore/LoreBoard";
+
 export const metadata = {
-  title: "Lore Canvas - Director's Forge",
+  title: "Lore - Director's Forge",
 };
 
-export default function LorePage() {
-  return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-zinc-950 text-zinc-300">
-      <h1 className="text-3xl font-bold text-emerald-500 mb-4">The Lore Canvas</h1>
-      <p className="text-zinc-500">Visual Node Workspace is currently under construction...</p>
-    </div>
-  );
+export default async function LorePage() {
+  if (!(await isAuthenticated())) redirect("/login");
+  const data = await getLoreBoardData();
+  if (!data) {
+    return (
+      <main className="min-h-screen bg-zinc-950 p-6 text-zinc-300">
+        <p>
+          Database belum berisi proyek. Jalankan <code className="text-emerald-400">npm run db:seed</code> dulu.
+        </p>
+      </main>
+    );
+  }
+  return <LoreBoard data={data} />;
 }

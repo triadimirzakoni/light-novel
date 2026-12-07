@@ -1,7 +1,7 @@
 // src/lib/story/queries.ts
 // Pembaca data untuk halaman (server saja).
 import { prisma } from "@/lib/db";
-import { getStoryContext } from "./context";
+import { getStoryContext, toAbilities } from "./context";
 import { STAGES, type StageKey } from "./stages";
 import {
   REVIEW_CATEGORIES,
@@ -9,6 +9,7 @@ import {
   type ChapterDTO,
   type ChapterStepKey,
   type FinalOptions,
+  type LoreBoardData,
   type ReviewNote,
   type ReviewState,
   type SubArcOption,
@@ -142,4 +143,64 @@ export async function getChapterPageData(id: string) {
 
   const subArcOptions = chapter.projectId ? await getSubArcOptions(chapter.projectId) : [];
   return { chapter: dto, finalOptions, subArcOptions };
+}
+
+/** Semua data untuk halaman /lore. */
+export async function getLoreBoardData(): Promise<LoreBoardData | null> {
+  const project = await prisma.project.findFirst({
+    orderBy: { createdAt: "asc" },
+    include: {
+      loreSections: { orderBy: { order: "asc" } },
+      characters: {
+        orderBy: { order: "asc" },
+        include: { _count: { select: { stateChanges: true } } },
+      },
+      reveals: {
+        orderBy: { order: "asc" },
+        include: { stateChanges: { select: { chapter: { select: { title: true } } } } },
+      },
+      arcs: {
+        orderBy: { order: "asc" },
+        include: {
+          subArcs: { orderBy: { order: "asc" }, include: { _count: { select: { chapters: true } } } },
+        },
+      },
+    },
+  });
+  if (!project) return null;
+  return {
+    projectTitle: project.title,
+    sections: project.loreSections.map(({ id, title, content }) => ({ id, title, content })),
+    characters: project.characters.map((c) => ({
+      id: c.id,
+      name: c.name,
+      profile: c.profile,
+      resonance: c.resonance,
+      startStage: c.startStage as StageKey,
+      abilities: toAbilities(c.abilities),
+      stageChanges: c._count.stateChanges,
+    })),
+    reveals: project.reveals.map((r) => ({
+      id: r.id,
+      order: r.order,
+      text: r.text,
+      revealedIn: [...new Set(r.stateChanges.map((sc) => sc.chapter.title))],
+    })),
+    arcs: project.arcs.map((a) => ({
+      id: a.id,
+      order: a.order,
+      title: a.title,
+      summary: a.summary,
+      outline: a.outline ?? "",
+      status: a.status,
+      subArcs: a.subArcs.map((s) => ({
+        id: s.id,
+        order: s.order,
+        title: s.title,
+        goal: s.goal,
+        status: s.status,
+        chapters: s._count.chapters,
+      })),
+    })),
+  };
 }

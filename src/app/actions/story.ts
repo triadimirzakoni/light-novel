@@ -9,20 +9,10 @@ import type { BeatDTO, ChapterStepKey, MemoryDTO, ReviewState, StateChangeDTO } 
 import { getStoryContext } from "@/lib/story/context";
 import { generateMemory } from "@/lib/ai/gemini-server";
 import { htmlToText } from "@/lib/text";
+import { id, text } from "@/lib/story/validate";
 
-const MAX_TEXT = 200_000;
 const STEPS: ChapterStepKey[] = ["PLAN", "DRAFT", "FORGED", "AI_REVIEWED", "AI_REVISED", "AUTHOR_REVIEW", "FINAL"];
 const INPUTS = ["DETAIL", "OUTLINE", "AI_SUGGESTED"] as const;
-
-function text(value: unknown, max = MAX_TEXT): string {
-  if (typeof value !== "string") throw new Error("Input tidak valid.");
-  if (value.length > max) throw new Error("Teks terlalu panjang.");
-  return value;
-}
-
-function id(value: unknown): string {
-  return text(value, 100);
-}
 
 async function assertEditable(chapterId: string) {
   const ch = await prisma.chapter.findUnique({ where: { id: chapterId }, select: { step: true } });

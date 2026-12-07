@@ -13,6 +13,8 @@ export type StoryContext = {
   upcomingArcs: string[];
   sections: { title: string; content: string }[];
   characters: {
+    /** Kosong bila konteks berasal dari data seed. */
+    id?: string;
     name: string;
     profile: string;
     resonance: string;
@@ -21,6 +23,8 @@ export type StoryContext = {
   }[];
   knownReveals: string[];
   lockedReveals: string[];
+  /** Rahasia terkunci beserta id-nya (untuk formulir Final). Kosong bila dari data seed. */
+  lockedRevealItems?: { id: string; order: number; text: string }[];
   /** Ringkasan chapter final sebelumnya (paling lama dulu). */
   storySoFar: { title: string; summary: string }[];
   /** Fakta kontinuitas dari chapter final terakhir. */

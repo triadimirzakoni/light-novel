@@ -126,6 +126,7 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
     upcomingArcs: project.arcs.filter((a) => a.order > currentArc.order).map((a) => a.title),
     sections: project.loreSections.map(({ title, content }) => ({ title, content })),
     characters: project.characters.map((ch) => ({
+      id: ch.id,
       name: ch.name,
       profile: ch.profile,
       resonance: ch.resonance,
@@ -134,6 +135,9 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
     })),
     knownReveals: project.reveals.filter((r) => knownRevealIds.has(r.id)).map((r) => r.text),
     lockedReveals: project.reveals.filter((r) => !knownRevealIds.has(r.id)).map((r) => r.text),
+    lockedRevealItems: project.reveals
+      .filter((r) => !knownRevealIds.has(r.id))
+      .map(({ id, order, text }) => ({ id, order, text })),
     storySoFar: withMemory.slice(-MAX_STORY_SO_FAR).map((c) => ({ title: c.title, summary: c.memory!.summary })),
     continuity: toStringArray(lastMemory?.facts),
   };

@@ -32,6 +32,7 @@ import { ReviseStep } from "./steps/ReviseStep";
 import { AuthorStep } from "./steps/AuthorStep";
 import { FinalStep } from "./steps/FinalStep";
 import { SuggestPanel } from "./SuggestPanel";
+import { AutopilotPanel } from "./AutopilotPanel";
 
 type Tab = "plan" | "forge" | "review" | "revise" | "author" | "final";
 
@@ -97,6 +98,7 @@ export default function ChapterWorkspace({
   const [forgedSnapshot, setForgedSnapshot] = useState(chapter.forgedSnapshot);
   const [review, setReview] = useState<ReviewState | null>(chapter.review);
   const locked = step === "FINAL";
+  const [autopilotRunning, setAutopilotRunning] = useState(false);
 
   const beatSaver = useDebouncedSave<BeatDTO[]>((b) => saveBeats(id, b));
   const proseSaver = useDebouncedSave<{ html: string; step?: ChapterStepKey }>((v) => saveProse(id, v.html, { step: v.step }));
@@ -146,6 +148,12 @@ export default function ChapterWorkspace({
       setForgedSnapshot(prose);
     }
     await goTo("review");
+  };
+
+  const onForgeFinished = async (html: string) => {
+    await flushAll();
+    await saveProse(id, html, { step: after(step, "FORGED") ? undefined : "FORGED", snapshot: "FORGED" });
+    setForgedSnapshot(html);
   };
 
   const onReviewed = async (r: ReviewState) => {
@@ -243,6 +251,19 @@ export default function ChapterWorkspace({
         )}
         <p className="text-xs text-zinc-500">Status: {STEP_LABEL[step]}</p>
 
+        {((tab === "plan" || tab === "forge") && !locked && !after(step, "FORGED")) || autopilotRunning ? (
+          <AutopilotPanel
+            onRunningChange={setAutopilotRunning}
+            chapterId={id}
+            beats={beats}
+            review={review}
+            onBeatsForged={onBeatsForged}
+            onForgeFinished={onForgeFinished}
+            onReviewed={onReviewed}
+            onRevised={onRevised}
+            onDone={() => goTo("author")}
+          />
+        ) : null}
         {tab === "plan" && (
           <PlanStep
             beats={beats}

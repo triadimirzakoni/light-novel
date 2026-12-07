@@ -4,21 +4,36 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
   ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
+  FINAL_DETECT_SYSTEM_PROMPT,
   MEMORY_SYSTEM_PROMPT,
   REVIEW_SYSTEM_PROMPT,
   REVISION_SYSTEM_PROMPT,
   SUGGEST_SYSTEM_PROMPT,
 } from "./prompts";
-import { buildArcPlanContext, buildLoreContext, getPreviousChapterTail } from "@/lib/story/context";
+import { renderLoreContext } from "./lore";
+import { buildArcPlanContext, buildLoreContext, getPreviousChapterTail, getStoryContext } from "@/lib/story/context";
+import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
+import { htmlToText } from "@/lib/text";
 import {
   REVIEW_CATEGORIES,
   type BeatInputKey,
+  type FinalSuggestion,
   type MemoryDTO,
   type PlannedSubArc,
   type ReviewNote,
+  type StateChangeDTO,
   type SuggestionOption,
 } from "@/lib/story/types";
-import { fakeArcPlan, fakeMemory, fakeProse, fakeReview, fakeRevision, fakeSuggestions, isFakeAI } from "./fake";
+import {
+  fakeArcPlan,
+  fakeFinalDetect,
+  fakeMemory,
+  fakeProse,
+  fakeReview,
+  fakeRevision,
+  fakeSuggestions,
+  isFakeAI,
+} from "./fake";
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -216,4 +231,62 @@ export async function planSubArcs(arc: { id: string; title: string }, guidance: 
     const goal = typeof r.goal === "string" ? r.goal.trim().slice(0, 4000) : "";
     return title ? [{ title, goal }] : [];
   });
+}
+
+/**
+ * Mengisi formulir Final: tahap yang naik, rahasia yang terbuka, catatan kontinuitas.
+ * Hasilnya hanya usulan; penulis yang memutuskan.
+ */
+export async function detectFinalChanges(chapterId: string, proseHtml: string): Promise<FinalSuggestion> {
+  const ctx = await getStoryContext(chapterId);
+  const characters = ctx.characters.filter((c): c is typeof c & { id: string } => Boolean(c.id));
+  const locked = ctx.lockedRevealItems ?? [];
+
+  let raw: unknown;
+  if (isFakeAI()) {
+    raw = fakeFinalDetect(characters.map((c) => c.name));
+  } else {
+    const model = getClient().getGenerativeModel({
+      model: "gemini-3.5-flash",
+      systemInstruction: FINAL_DETECT_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + renderLoreContext(ctx, "qc"),
+      generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+    });
+    const prompt = [
+      `[CHARACTERS AND CURRENT STAGE]:\n${characters.map((c) => `- ${c.name}: ${STAGE_LABEL[c.stage]}`).join("\n")}`,
+      `[LOCKED SECRETS]:\n${locked.map((r) => `${r.order}. ${r.text}`).join("\n") || "(none)"}`,
+      `[CHAPTER]:\n${htmlToText(proseHtml)}`,
+    ].join("\n\n");
+    raw = parseJson((await model.generateContent(prompt)).response.text());
+  }
+
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object") : []);
+  const reasons: string[] = [];
+  const norm = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, "").trim();
+
+  const stages: StateChangeDTO["stages"] = [];
+  for (const s of list(r.stages)) {
+    const name = norm(String(s.character ?? ""));
+    const target = String(s.stage ?? "").toUpperCase() as StageKey;
+    const ch = characters.find((c) => norm(c.name) === name) ?? characters.find((c) => name && norm(c.name).includes(name));
+    if (!ch || !STAGES.includes(target) || stageIndex(target) <= stageIndex(ch.stage)) continue;
+    if (stages.some((x) => x.characterId === ch.id)) continue;
+    stages.push({ characterId: ch.id, stage: target });
+    reasons.push(`${ch.name} naik ke ${STAGE_LABEL[target]}: ${String(s.reason ?? "").trim()}`);
+  }
+
+  const revealIds: string[] = [];
+  for (const v of list(r.reveals)) {
+    const item = locked.find((x) => x.order === Number(v.number));
+    if (!item || revealIds.includes(item.id)) continue;
+    revealIds.push(item.id);
+    reasons.push(`Rahasia #${item.order} terbuka: ${String(v.reason ?? "").trim()}`);
+  }
+
+  const notes = (Array.isArray(r.notes) ? r.notes : [])
+    .filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+    .map((n) => n.trim())
+    .slice(0, 6);
+
+  return { changes: { stages, revealIds, notes }, reasons };
 }

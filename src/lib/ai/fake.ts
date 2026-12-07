@@ -64,6 +64,18 @@ export function fakeSuggestions(guidance: string): SuggestionOption[] {
   }));
 }
 
+export function fakeFinalDetect(names: string[]): {
+  stages: { character: string; stage: string; reason: string }[];
+  reveals: { number: number; reason: string }[];
+  notes: string[];
+} {
+  return {
+    stages: names[0] ? [{ character: names[0], stage: "SHALLOW", reason: "[FAKE AI] Contoh: menembus tahap berikutnya." }] : [],
+    reveals: [{ number: 2, reason: "[FAKE AI] Contoh: rahasia dinyatakan langsung." }],
+    notes: ["[FAKE AI] Julian kelelahan setelah pertarungan."],
+  };
+}
+
 export function fakeArcPlan(arcTitle: string, guidance: string): PlannedSubArc[] {
   return ["Pembuka", "Titik Balik", "Harga yang Dibayar"].map((t, i) => ({
     title: `[FAKE AI] ${t}`,

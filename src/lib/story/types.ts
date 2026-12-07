@@ -45,6 +45,9 @@ export type ChapterDTO = {
   memory: { summary: string; facts: string[] } | null;
 };
 
+/** Isian formulir Final yang diusulkan AI, beserta alasannya untuk dicek penulis. */
+export type FinalSuggestion = { changes: StateChangeDTO; reasons: string[] };
+
 export type FinalOptions = {
   characters: { id: string; name: string; stage: StageKey }[];
   lockedReveals: { id: string; order: number; text: string }[];

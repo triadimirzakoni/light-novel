@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Lock, RefreshCw, Unlock } from "lucide-react";
-import { regenerateMemory, updateMemory } from "@/app/actions/story";
+import { Loader2, Lock, RefreshCw, Sparkles, Unlock } from "lucide-react";
+import { regenerateMemory, suggestFinalChanges, updateMemory } from "@/app/actions/story";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
 import type { FinalOptions, StateChangeDTO } from "@/lib/story/types";
 import { ProseView } from "../ProseEditor";
@@ -35,6 +35,30 @@ export function FinalStep({
   const [notes, setNotes] = useState(initial.notes.join("\n"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const [reasons, setReasons] = useState<string[] | null>(null);
+
+  const autofill = async () => {
+    setDetecting(true);
+    setError(null);
+    try {
+      const res = await suggestFinalChanges(chapterId, prose);
+      if (!res.suggestion) {
+        setError(res.error ?? "AI gagal membaca chapter.");
+        return;
+      }
+      const s = res.suggestion.changes;
+      setStages(Object.fromEntries(s.stages.map((x) => [x.characterId, x.stage])));
+      setRevealIds(new Set(s.revealIds));
+      const kept = notes.split("\n").map((l) => l.trim()).filter(Boolean);
+      setNotes([...kept, ...s.notes.filter((n) => !kept.includes(n))].join("\n"));
+      setReasons(res.suggestion.reasons);
+    } catch {
+      setError("AI gagal membaca chapter. Cek koneksi.");
+    } finally {
+      setDetecting(false);
+    }
+  };
 
   const changes = (): StateChangeDTO => ({
     stages: Object.entries(stages)
@@ -112,6 +136,25 @@ export function FinalStep({
         Catat apa yang berubah di chapter ini. Setelah final, chapter berikutnya otomatis memakai status baru ini (tahap
         kekuatan, rahasia yang terbuka, dan catatan kontinuitas).
       </p>
+
+      <div className="space-y-2 rounded-lg border border-sky-900/60 bg-sky-950/20 p-3">
+        <button
+          onClick={autofill}
+          disabled={detecting || busy || !prose.trim()}
+          className="flex items-center gap-1.5 rounded-md bg-sky-800 px-3 py-1.5 text-sm text-white hover:bg-sky-700 disabled:opacity-50"
+        >
+          {detecting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+          {reasons ? "Isi ulang dengan AI" : "Isi otomatis dengan AI"}
+        </button>
+        <p className="text-xs text-zinc-400">
+          AI membaca chapter ini lalu mengisi formulir di bawah. Cek dulu sebelum memfinalkan; semuanya masih bisa kamu ubah.
+        </p>
+        {reasons && (
+          <ul className="list-disc space-y-0.5 pl-5 text-sm text-sky-200">
+            {reasons.length ? reasons.map((r, i) => <li key={i}>{r}</li>) : <li>Tidak ada tahap naik atau rahasia terbuka.</li>}
+          </ul>
+        )}
+      </div>
 
       {!assigned && (
         <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-300">

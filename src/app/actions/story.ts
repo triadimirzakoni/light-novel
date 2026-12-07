@@ -5,9 +5,16 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAuth } from "@/lib/auth/server";
 import { STAGES, type StageKey } from "@/lib/story/stages";
-import type { BeatDTO, ChapterStepKey, MemoryDTO, ReviewState, StateChangeDTO } from "@/lib/story/types";
+import type {
+  BeatDTO,
+  ChapterStepKey,
+  FinalSuggestion,
+  MemoryDTO,
+  ReviewState,
+  StateChangeDTO,
+} from "@/lib/story/types";
 import { getStoryContext } from "@/lib/story/context";
-import { generateMemory } from "@/lib/ai/gemini-server";
+import { detectFinalChanges, generateMemory } from "@/lib/ai/gemini-server";
 import { htmlToText } from "@/lib/text";
 import { id, text } from "@/lib/story/validate";
 
@@ -227,4 +234,21 @@ export async function reopenChapter(chapterIdInput: string) {
   const chapterId = id(chapterIdInput);
   await prisma.chapter.update({ where: { id: chapterId }, data: { step: "AUTHOR_REVIEW" } });
   revalidatePath("/workspace");
+}
+
+/** AI mengusulkan isi formulir Final dari teks chapter. Penulis tetap yang memfinalkan. */
+export async function suggestFinalChanges(
+  chapterIdInput: string,
+  proseInput: string,
+): Promise<{ suggestion?: FinalSuggestion; error?: string }> {
+  await requireAuth();
+  const chapterId = id(chapterIdInput);
+  const prose = text(proseInput);
+  if (!prose.trim()) return { error: "Chapter masih kosong." };
+  try {
+    return { suggestion: await detectFinalChanges(chapterId, prose) };
+  } catch (error) {
+    console.error("Isi Final otomatis gagal:", error);
+    return { error: "AI gagal membaca chapter. Coba lagi." };
+  }
 }

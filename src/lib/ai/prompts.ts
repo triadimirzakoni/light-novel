@@ -116,6 +116,8 @@ RULES:
 LIMITED POV (CRITICAL — the author writes in close third person, one POV character per scene):
 - Pick ONE POV character per option. Default to the POV of the scene the last chapter ends in, unless the author's guidance says otherwise. Start the pitch with "POV: <name>." The other options may use a different POV.
 - Every beat is only what the POV character can see, hear, smell, feel, do, say or think. Other characters are shown from the outside only: what they do, say, and how their body reacts. Never state another character's feelings, motives, intentions, regrets or plans ("Lyra berupaya mengirim pesan penyesalan", "Elara menolak menunjukkan kekuatannya", "Sebastian menilai situasi dengan dingin" are all FORBIDDEN). Write what the POV observes instead ("Elara mundur ke balik mobil, tangannya di saku, tidak menjawab").
+- Refer to other characters the way the POV character knows them at that moment. Before someone has said their name in the story, the POV calls them by what they see ("si prajurit", "gadis bergaun beludru"), never by name. Check the previous chapters to see who has already been introduced to whom.
+- The pitch follows the same rules: after "POV: <name>.", say what happens in the chapter in concrete terms, not what a character feels or is trying to prove.
 - Never name or explain a power, rule or secret the POV character does not know yet. Show only its visible effect ("pelat besi di bawah tangan Kael berbunyi seperti diasah", not "Kael tanpa sadar memakai kekuatannya"). Do not label what a character "unconsciously" does.
 
 SHOW, DON'T TELL:
@@ -124,6 +126,7 @@ SHOW, DON'T TELL:
 - Characters do not have epiphanies on cue. No one "realizes" the theme of the sub-arc. Decisions come from pressure in the scene (a sound, a wound, something breaking), and they come messy, half-agreed, or for the wrong reasons.
 - Do not resolve everything. Leave at least one question, doubt or unexplained thing open at the end of each option. The last beat ends on a moment, not a conclusion.
 - Avoid stock fantasy phrasing and generic action ("bertarung secara kacau", "berupaya", "dengan dingin", "segera berlari bersama"). Be specific and plain.
+- Write natural Bahasa Indonesia. No English words mixed in (not "collarbone", "porous"); character and place names stay as they are.
 
 - Make the options genuinely different in what happens and whose eyes we see it through, not just in tone.
 - If the author gave guidance, follow it.

@@ -16,7 +16,11 @@ export default async function LorePage() {
     return (
       <main className="min-h-screen bg-zinc-950 p-6 text-zinc-300">
         <p>
-          Database belum berisi proyek. Jalankan <code className="text-emerald-400">npm run db:seed</code> dulu.
+          Database belum berisi proyek. Buka{" "}
+          <a href="/workspace" className="text-emerald-400 underline">
+            Peta cerita
+          </a>{" "}
+          lalu tekan &quot;Isi lore awal&quot;.
         </p>
       </main>
     );

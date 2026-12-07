@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus } from "lucide-react";
-import { assignChapter, createChapter } from "@/app/actions/story";
+import { assignChapter, createChapter, seedInitialLore } from "@/app/actions/story";
 import type { SubArcOption } from "@/lib/story/types";
 
 export function NewChapterButton({ subArcId }: { subArcId: string }) {
@@ -55,6 +55,36 @@ export function AssignChapter({ chapterId, options }: { chapterId: string; optio
       >
         {pending ? "…" : "Tempatkan"}
       </button>
+    </div>
+  );
+}
+
+/** Tombol "Isi lore awal" saat database production masih kosong. */
+export function SeedButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await seedInitialLore();
+      router.refresh();
+    } catch {
+      setError("Gagal mengisi lore. Coba lagi.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <button
+        onClick={run}
+        disabled={busy}
+        className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+      >
+        {busy ? "Mengisi…" : "Isi lore awal"}
+      </button>
+      {error && <p className="text-sm text-red-400">{error}</p>}
     </div>
   );
 }

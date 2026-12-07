@@ -252,3 +252,13 @@ export async function suggestFinalChanges(
     return { error: "AI gagal membaca chapter. Coba lagi." };
   }
 }
+
+/** Mengisi lore awal bila database masih kosong (tombol di /workspace). */
+export async function seedInitialLore(): Promise<string> {
+  await requireAuth();
+  const { seedProject } = await import("@/lib/story/seed");
+  const summary = await seedProject(prisma);
+  revalidatePath("/workspace", "layout");
+  revalidatePath("/lore");
+  return summary;
+}

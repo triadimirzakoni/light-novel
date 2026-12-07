@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { isAuthenticated } from "@/lib/auth/server";
 import { getStoryTree, getSubArcOptions } from "@/lib/story/queries";
 import { logout } from "@/app/actions/auth";
-import { AssignChapter, NewChapterButton } from "@/components/workspace/NavigatorButtons";
+import { AssignChapter, NewChapterButton, SeedButton } from "@/components/workspace/NavigatorButtons";
 import { StepBadge } from "@/components/workspace/StepBadge";
 
 export const metadata = {
@@ -21,9 +21,14 @@ export default async function WorkspacePage() {
   if (!tree) {
     return (
       <main className="min-h-screen bg-zinc-950 p-6 text-zinc-300">
-        <p>
-          Database belum berisi proyek. Jalankan <code className="text-emerald-400">npm run db:seed</code> dulu.
-        </p>
+        <div className="mx-auto max-w-md space-y-3 pt-16 text-center">
+          <h1 className="text-lg font-semibold text-emerald-500">Database masih kosong</h1>
+          <p className="text-sm text-zinc-400">
+            Isi lore awal dari master plan (dunia, tokoh, rahasia, arc, dan sub-arc Arc 1). Chapter lama ikut ditautkan, isinya
+            tidak diubah.
+          </p>
+          <SeedButton />
+        </div>
       </main>
     );
   }

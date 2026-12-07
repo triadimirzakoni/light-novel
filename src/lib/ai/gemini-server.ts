@@ -11,7 +11,13 @@ import {
   SUGGEST_SYSTEM_PROMPT,
 } from "./prompts";
 import { renderLoreContext } from "./lore";
-import { buildArcPlanContext, buildLoreContext, getPreviousChapterTail, getStoryContext } from "@/lib/story/context";
+import {
+  buildArcPlanContext,
+  buildLoreContext,
+  getPreviousChapters,
+  getPreviousChapterTail,
+  getStoryContext,
+} from "@/lib/story/context";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
 import { htmlToText } from "@/lib/text";
 import {
@@ -190,9 +196,13 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
     systemInstruction: SUGGEST_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
     generationConfig: { temperature: 0.9, responseMimeType: "application/json" },
   });
-  const tail = await getPreviousChapterTail(chapterId, 2000);
+  const previous = await getPreviousChapters(chapterId);
   const prompt = [
-    tail ? `[END OF THE PREVIOUS CHAPTER]:\n${tail}` : "[This is the first chapter written so far.]",
+    previous.length
+      ? `[PREVIOUS CHAPTERS — full text, oldest first. The new chapter starts right after the last one ends]:\n\n${previous
+          .map((c) => `### ${c.title}\n${c.text}`)
+          .join("\n\n")}`
+      : "[This is the first chapter written so far.]",
     guidance.trim() ? `[AUTHOR GUIDANCE]:\n${guidance.trim()}` : "",
     "Propose the next chapter.",
   ]

@@ -105,7 +105,8 @@ Carry forward previous facts that are still true; drop ones this chapter resolve
 OUTPUT: JSON only: {"summary":"...","facts":["...","..."]}`;
 
 export const SUGGEST_SYSTEM_PROMPT = `You are a story development partner for a dark fantasy webnovel author.
-Using the Lore Context (current arc/sub-arc goal, arc outline, story so far, continuity facts, character profiles and stage limits), propose what could happen in the NEXT chapter.
+Using the full text of the previous chapters and the Lore Context (current arc/sub-arc goal, arc outline, story so far, continuity facts, character profiles and stage limits), propose what could happen in the NEXT chapter.
+Read the previous chapters closely: the new chapter must pick up exactly where the last one ends (same place, same people, same injuries and mood), and pay off or build on threads, conflicts and promises already set up there.
 
 RULES:
 - Give exactly 3 distinct options. Each must move the CURRENT sub-arc toward its goal without pulling events from later sub-arcs or arcs.

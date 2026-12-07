@@ -224,3 +224,45 @@ export async function buildArcPlanContext(arcId: string): Promise<string> {
     .filter(Boolean)
     .join("\n\n");
 }
+
+/**
+ * Teks lengkap beberapa chapter tepat sebelum chapter ini (urut posisi, yang terlama dulu),
+ * apa pun statusnya. Dipakai AI usulan supaya tahu persis apa yang sudah terjadi.
+ */
+export async function getPreviousChapters(
+  chapterId: string,
+  count = 3,
+  maxCharsEach = 15_000,
+): Promise<{ title: string; text: string }[]> {
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    include: { subArc: { include: { arc: true } } },
+  });
+  if (!chapter?.subArc || !chapter.projectId) return [];
+  const chapters = await prisma.chapter.findMany({
+    where: { projectId: chapter.projectId, subArcId: { not: null }, id: { not: chapterId } },
+    select: {
+      title: true,
+      proseContent: true,
+      order: true,
+      createdAt: true,
+      subArc: { select: { order: true, arc: { select: { order: true } } } },
+    },
+  });
+  const key = (c: { order: number; createdAt: Date; subArc: { order: number; arc: { order: number } } | null }) =>
+    [c.subArc!.arc.order, c.subArc!.order, c.order, c.createdAt.getTime()] as PosKey;
+  const current = key(chapter);
+  return chapters
+    .filter((c) => c.proseContent.trim() && compareKeys(key(c), current) < 0)
+    .sort((a, b) => compareKeys(key(a), key(b)))
+    .slice(-count)
+    .map((c) => {
+      const text = htmlToText(c.proseContent);
+      // Bila terlalu panjang, simpan awal dan (terutama) akhir chapter.
+      const clipped =
+        text.length > maxCharsEach
+          ? `${text.slice(0, Math.floor(maxCharsEach * 0.3))}\n[...]\n${text.slice(-Math.floor(maxCharsEach * 0.7))}`
+          : text;
+      return { title: c.title, text: clipped };
+    });
+}

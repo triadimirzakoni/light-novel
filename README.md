@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Director's Forge
 
-## Getting Started
+Meja kerja menulis light novel: rencana chapter (Indonesia/Inggris) diubah AI (Gemini) menjadi prosa novel Inggris, direview AI, direvisi, lalu kamu review dan finalkan.
 
-First, run the development server:
+## Struktur cerita
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Project (novel) -> Arc -> Sub-arc -> Chapter -> Adegan (beat)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Halaman `/lore`** (master plan): arc dan sub-arc, lore dunia, tokoh (kemampuan per tahap), dan rahasia (urutannya = rencana kapan terbuka ke pembaca). Semua yang diubah di sini langsung dipakai AI di chapter berikutnya.
+- **Arc Planner** (di `/lore`, tiap arc): AI mengusulkan sub-arc dari ringkasan dan rencana arc, arc sebelumnya, tokoh, dan urutan rahasia. Kamu pilih mana yang dipakai.
+- **Posisi cerita dihitung otomatis** dari chapter yang sudah `FINAL`: tahap kekuatan tiap tokoh dan rahasia yang sudah terbuka diambil dari catatan Final chapter-chapter sebelumnya. AI penulis hanya diberi kekuatan dan informasi yang memang sudah boleh muncul.
+- **Memori chapter**: saat chapter difinalkan, AI membuat ringkasan dan fakta kontinuitas. Bisa diedit atau dibuat ulang di tab Final. Chapter berikutnya membacanya.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Alur satu chapter
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Rencana**: pecah chapter jadi adegan. Tiap adegan boleh *detail* (kata per kata), *garis besar*, atau *dari usulan AI* (tombol "Minta usulan AI" memberi 3 pilihan alur).
+2. **Forge**: AI mengembangkan tiap adegan jadi prosa.
+3. **Review AI**: catatan per paragraf (lore, batas tahap, karakter, spoiler, kontinuitas, tempo, gaya).
+4. **Revisi AI**: AI merevisi berdasarkan catatan yang kamu pilih.
+5. **Review kamu**: edit langsung.
+6. **Final**: catat tahap yang naik, rahasia yang terbuka, dan catatan kontinuitas; memori chapter dibuat otomatis.
 
-## Learn More
+## Environment
 
-To learn more about Next.js, take a look at the following resources:
+Salin `.env.example`. Variabel yang dibutuhkan:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Nama | Isi |
+|---|---|
+| `DATABASE_URL` | URL Postgres |
+| `GEMINI_API_KEY` | API key Gemini (server saja, **tanpa** `NEXT_PUBLIC_`) |
+| `APP_PASSWORD` | password untuk masuk ke web |
+| `AUTH_SECRET` | string acak minimal 16 karakter |
+| `AI_FAKE` | opsional, hanya lokal: `1` = AI tiruan untuk menguji tampilan tanpa kuota Gemini (tidak aktif di production) |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Menjalankan lokal
 
-## Deploy on Vercel
+```bash
+npm install
+npx prisma dev --name light-novel --detach   # Postgres lokal; salin URL-nya ke .env sebagai DATABASE_URL
+npm run db:push
+npm run db:seed
+npm run dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deploy (Vercel) setelah skema berubah
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Isi environment variables di Vercel (lihat tabel di atas).
+2. Dari laptop, dengan `DATABASE_URL` mengarah ke database production:
+   ```bash
+   npm run db:push   # menambah tabel/kolom baru; data lama tidak dihapus
+   npm run db:seed   # mengisi lore awal sekali; bila proyek sudah punya arc, lore dilewati
+   ```
+3. Deploy seperti biasa.
+
+Setelah seed pertama, lore diedit lewat `/lore`. Menjalankan seed lagi tidak menimpa atau menghidupkan lagi lore yang sudah kamu ubah atau hapus.

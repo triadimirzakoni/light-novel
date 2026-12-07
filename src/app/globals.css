@@ -24,3 +24,34 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Tampilan prosa novel (editor & pratinjau) */
+.prose-novel {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.05rem;
+  line-height: 1.85;
+  color: #e4e4e7;
+}
+.prose-novel p {
+  margin: 0 0 1.1em;
+}
+.prose-novel em {
+  color: #d4d4d8;
+}
+.prose-novel strong {
+  color: #fafafa;
+}
+.prose-novel code,
+.prose-novel pre {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+  color: #6ee7b7;
+}
+.prose-novel blockquote {
+  border-left: 2px solid #3f3f46;
+  padding-left: 1em;
+  color: #a1a1aa;
+}
+.prose-novel:focus {
+  outline: none;
+}

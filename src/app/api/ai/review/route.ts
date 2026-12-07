@@ -1,0 +1,17 @@
+// src/app/api/ai/review/route.ts
+import { reviewChapter } from "@/lib/ai/gemini-server";
+import { htmlToParagraphs } from "@/lib/text";
+import { optionalId, readBody } from "../_shared";
+
+export async function POST(request: Request) {
+  const body = await readBody<{ prose: string; chapterId?: unknown }>(request, ["prose"]);
+  if (body instanceof Response) return body;
+  const paragraphs = htmlToParagraphs(body.prose);
+  if (!paragraphs.length) return Response.json({ error: "Chapter masih kosong." }, { status: 400 });
+  try {
+    return Response.json({ notes: await reviewChapter(paragraphs, optionalId(body.chapterId)) });
+  } catch (error) {
+    console.error("Gagal review chapter:", error);
+    return Response.json({ error: "Review AI gagal. Coba lagi." }, { status: 502 });
+  }
+}

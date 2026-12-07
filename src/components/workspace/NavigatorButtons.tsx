@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus } from "lucide-react";
-import { assignChapter, createChapter, seedInitialLore } from "@/app/actions/story";
+import { ArrowDown, ArrowUp, Loader2, Plus } from "lucide-react";
+import { assignChapter, createChapter, moveChapter, seedInitialLore } from "@/app/actions/story";
 import type { SubArcOption } from "@/lib/story/types";
 
 export function NewChapterButton({ subArcId }: { subArcId: string }) {
@@ -85,6 +85,28 @@ export function SeedButton() {
         {busy ? "Mengisi…" : "Isi lore awal"}
       </button>
       {error && <p className="text-sm text-red-400">{error}</p>}
+    </div>
+  );
+}
+
+/** Tombol naik/turun untuk mengubah urutan chapter di dalam sub-arc. */
+export function MoveChapterButtons({ chapterId, first, last }: { chapterId: string; first: boolean; last: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const move = (direction: number) =>
+    start(async () => {
+      await moveChapter(chapterId, direction);
+      router.refresh();
+    });
+  const cls = "rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-25";
+  return (
+    <div className="flex shrink-0 items-center">
+      <button aria-label="Geser naik" title="Geser naik" disabled={first || pending} onClick={() => move(-1)} className={cls}>
+        <ArrowUp size={14} />
+      </button>
+      <button aria-label="Geser turun" title="Geser turun" disabled={last || pending} onClick={() => move(1)} className={cls}>
+        <ArrowDown size={14} />
+      </button>
     </div>
   );
 }

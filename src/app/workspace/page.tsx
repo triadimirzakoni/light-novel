@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { isAuthenticated } from "@/lib/auth/server";
 import { getStoryTree, getSubArcOptions } from "@/lib/story/queries";
 import { logout } from "@/app/actions/auth";
-import { AssignChapter, NewChapterButton, SeedButton } from "@/components/workspace/NavigatorButtons";
+import { AssignChapter, MoveChapterButtons, NewChapterButton, SeedButton } from "@/components/workspace/NavigatorButtons";
 import { StepBadge } from "@/components/workspace/StepBadge";
 
 export const metadata = {
@@ -111,15 +111,18 @@ export default async function WorkspacePage() {
                   </div>
                   {sa.chapters.length > 0 && (
                     <ul className="mt-3 space-y-1">
-                      {sa.chapters.map((c) => (
-                        <li key={c.id}>
+                      {sa.chapters.map((c, i) => (
+                        <li key={c.id} className="flex items-center gap-1">
                           <Link
                             href={`/workspace/chapter/${c.id}`}
-                            className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-zinc-800"
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-zinc-800"
                           >
-                            <span>{c.title}</span>
+                            <span className="truncate">{c.title}</span>
                             <StepBadge step={c.step} />
                           </Link>
+                          {sa.chapters.length > 1 && (
+                            <MoveChapterButtons chapterId={c.id} first={i === 0} last={i === sa.chapters.length - 1} />
+                          )}
                         </li>
                       ))}
                     </ul>

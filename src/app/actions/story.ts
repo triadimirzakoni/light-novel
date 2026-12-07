@@ -67,6 +67,27 @@ export async function assignChapter(chapterIdInput: string, subArcIdInput: strin
   revalidatePath(`/workspace/chapter/${chapterId}`);
 }
 
+/** Geser chapter satu posisi naik (-1) atau turun (+1) di dalam sub-arcnya. */
+export async function moveChapter(chapterIdInput: string, direction: number) {
+  await requireAuth();
+  const chapter = await prisma.chapter.findUniqueOrThrow({ where: { id: id(chapterIdInput) } });
+  if (!chapter.subArcId) return;
+  const siblings = await prisma.chapter.findMany({
+    where: { subArcId: chapter.subArcId },
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    select: { id: true },
+  });
+  const ids = siblings.map((s) => s.id);
+  const from = ids.indexOf(chapter.id);
+  const to = from + (direction < 0 ? -1 : 1);
+  if (from < 0 || to < 0 || to >= ids.length) return;
+  [ids[from], ids[to]] = [ids[to], ids[from]];
+  // Nomori ulang 1..n supaya urutan selalu jelas (chapter lama bisa punya order sama).
+  await prisma.$transaction(ids.map((cid, i) => prisma.chapter.update({ where: { id: cid }, data: { order: i + 1 } })));
+  revalidatePath("/workspace");
+  revalidatePath(`/workspace/chapter/${chapter.id}`);
+}
+
 export async function renameChapter(chapterIdInput: string, titleInput: string) {
   await requireAuth();
   const title = text(titleInput, 200).trim() || "Untitled Chapter";

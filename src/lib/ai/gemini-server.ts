@@ -1,6 +1,6 @@
 // src/lib/ai/gemini-server.ts
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
-import { GoogleGenerativeAI, type GenerativeModel, type ModelParams } from "@google/generative-ai";
+import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type ModelParams } from "@google/generative-ai";
 import {
   ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
@@ -85,6 +85,16 @@ function resilientModel(params: ModelParams) {
   return {
     generateContent: (prompt: string) => run((m) => m.generateContent(prompt)),
     generateContentStream: (prompt: string) => run((m) => m.generateContentStream(prompt)),
+    /** generateContent + parse JSON; dicoba sekali lagi bila JSON rusak atau terpotong. */
+    async generateJson(prompt: string): Promise<unknown> {
+      try {
+        return parseJson((await run((m) => m.generateContent(prompt))).response.text());
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        console.warn("JSON dari Gemini rusak, mencoba sekali lagi:", error.message);
+        return parseJson((await run((m) => m.generateContent(prompt))).response.text());
+      }
+    },
   };
 }
 
@@ -220,7 +230,7 @@ export async function generateMemory(
     `[AUTHOR'S NOTES FOR THIS CHAPTER]:\n${args.authorNotes.map((f) => `- ${f}`).join("\n") || "- (none)"}`,
     `[FINAL CHAPTER]:\n${args.prose}`,
   ].join("\n\n");
-  const raw = parseJson((await model.generateContent(prompt)).response.text()) as Record<string, unknown>;
+  const raw = (await model.generateJson(prompt)) as Record<string, unknown>;
   const facts = Array.isArray(raw.facts)
     ? raw.facts.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
     : [];
@@ -233,7 +243,29 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
   const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: SUGGEST_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
-    generationConfig: { temperature: 0.9, responseMimeType: "application/json" },
+    generationConfig: {
+      temperature: 0.9,
+      maxOutputTokens: 8192,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: SchemaType.OBJECT,
+        properties: {
+          options: {
+            type: SchemaType.ARRAY,
+            items: {
+              type: SchemaType.OBJECT,
+              properties: {
+                title: { type: SchemaType.STRING },
+                pitch: { type: SchemaType.STRING },
+                beats: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+              },
+              required: ["title", "pitch", "beats"],
+            },
+          },
+        },
+        required: ["options"],
+      },
+    },
   });
   const previous = await getPreviousChapters(chapterId);
   const prompt = [
@@ -247,7 +279,7 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
   ]
     .filter(Boolean)
     .join("\n\n");
-  const raw = parseJson((await model.generateContent(prompt)).response.text()) as { options?: unknown };
+  const raw = (await model.generateJson(prompt)) as { options?: unknown };
   const options = Array.isArray(raw.options) ? raw.options : [];
   return options.slice(0, 5).flatMap((o): SuggestionOption[] => {
     if (!o || typeof o !== "object") return [];
@@ -271,7 +303,7 @@ export async function planSubArcs(arc: { id: string; title: string }, guidance: 
   const prompt = guidance.trim()
     ? `[AUTHOR GUIDANCE]:\n${guidance.trim()}\n\nPlan the sub-arcs for this arc.`
     : "Plan the sub-arcs for this arc.";
-  const raw = parseJson((await model.generateContent(prompt)).response.text()) as { subArcs?: unknown };
+  const raw = (await model.generateJson(prompt)) as { subArcs?: unknown };
   const list = Array.isArray(raw.subArcs) ? raw.subArcs : [];
   return list.slice(0, 10).flatMap((o): PlannedSubArc[] => {
     if (!o || typeof o !== "object") return [];
@@ -305,7 +337,7 @@ export async function detectFinalChanges(chapterId: string, proseHtml: string): 
       `[LOCKED SECRETS]:\n${locked.map((r) => `${r.order}. ${r.text}`).join("\n") || "(none)"}`,
       `[CHAPTER]:\n${htmlToText(proseHtml)}`,
     ].join("\n\n");
-    raw = parseJson((await model.generateContent(prompt)).response.text());
+    raw = (await model.generateJson(prompt));
   }
 
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

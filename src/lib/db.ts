@@ -5,7 +5,9 @@ import { PrismaClient } from "@prisma/client";
 /**
  * Di Vercel tiap instance fungsi punya PrismaClient sendiri. Pooler Supabase mode session (port 5432)
  * hanya menerima 15 klien dan koneksi tertahan selama instance hidup, jadi aplikasi memakai
- * mode transaction (port 6543, host yang sama) dan 1 koneksi per instance.
+ * mode transaction (port 6543, host yang sama). Mode transaction menerima banyak klien, jadi tiap
+ * instance boleh beberapa koneksi: satu halaman menjalankan beberapa query sekaligus, dan dengan
+ * fluid compute beberapa request berbagi satu instance.
  * `prisma db push` saat build tetap memakai DATABASE_URL apa adanya.
  */
 function datasourceUrl(): string | undefined {
@@ -17,7 +19,8 @@ function datasourceUrl(): string | undefined {
       u.port = "6543";
       u.searchParams.set("pgbouncer", "true");
     }
-    if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", "1");
+    if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", "5");
+    if (!u.searchParams.has("pool_timeout")) u.searchParams.set("pool_timeout", "20");
     return u.toString();
   } catch {
     return url;

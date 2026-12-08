@@ -61,7 +61,7 @@ export default async function WorkspacePage() {
             <ul className="space-y-2">
               {tree.unassigned.map((c) => (
                 <li key={c.id} className="flex flex-col gap-2 rounded-lg bg-zinc-900 p-3 sm:flex-row sm:items-center">
-                  <Link href={`/workspace/chapter/${c.id}`} className="flex-1 font-medium hover:text-emerald-400">
+                  <Link href={`/workspace/chapter/${c.id}`} prefetch={false} className="flex-1 font-medium hover:text-emerald-400">
                     {c.title} <StepBadge step={c.step} />
                   </Link>
                   <AssignChapter chapterId={c.id} options={subArcOptions} />
@@ -115,6 +115,7 @@ export default async function WorkspacePage() {
                         <li key={c.id} className="flex items-center gap-1">
                           <Link
                             href={`/workspace/chapter/${c.id}`}
+                            prefetch={false}
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-zinc-800"
                           >
                             <span className="truncate">{c.title}</span>

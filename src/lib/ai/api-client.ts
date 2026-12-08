@@ -39,7 +39,9 @@ export function streamBeat(
   return streamFrom("/api/ai/forge", args, onChunk, "menghubungi The Forge");
 }
 
-export function streamRevision(args: { prose: string; chapterId: string; notes: string[] }, onChunk: (text: string) => void) {
+export function streamRevision(
+  args: { prose: string; chapterId: string; notes: string[]; comment?: string },
+  onChunk: (text: string) => void) {
   return streamFrom("/api/ai/revise", args, onChunk, "menghubungi The Editors Panel");
 }
 

@@ -4,6 +4,7 @@ import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type ModelParams 
 import {
   ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
+  COMMENT_REVISION_ADDENDUM,
   FINAL_DETECT_SYSTEM_PROMPT,
   MEMORY_SYSTEM_PROMPT,
   REVIEW_SYSTEM_PROMPT,
@@ -166,6 +167,38 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
           .map((n, i) => `${i + 1}. ${n}`)
           .join("\n")}\n\n[PROSE TO REVISE]:\n${proseToRevise}`
       : `[PROSE TO REVISE AND POLISH]:\n${proseToRevise}`;
+    const result = await model.generateContentStream(prompt);
+    for await (const chunk of result.stream) yield chunk.text();
+  }, "Gagal menghubungi The Editors Panel. Cek koneksi atau limit.");
+}
+
+/**
+ * Revisi dari satu komentar umum penulis. AI membaca chapter-chapter sebelumnya supaya tahu
+ * apa yang sudah diketahui pembaca dan tokoh POV. Output diakhiri [[CHANGES]] + daftar perubahan.
+ */
+export function streamCommentRevision(proseToRevise: string, chapterId: string, comment: string) {
+  return toStream(async function* () {
+    if (isFakeAI()) {
+      yield* fakeRevision(proseToRevise, [comment]);
+      yield `\n[[CHANGES]]\n- [FAKE AI] Komentar diterapkan: ${comment.slice(0, 80)}`;
+      return;
+    }
+    const model = resilientModel({
+      model: "gemini-3.5-flash",
+      systemInstruction:
+        REVISION_SYSTEM_PROMPT + COMMENT_REVISION_ADDENDUM + "\n\n" + (await buildLoreContext("revision", chapterId)),
+      generationConfig: { temperature: 0.3, topP: 0.9 },
+    });
+    const previous = await getPreviousChapters(chapterId, 6, 30_000);
+    const prompt = [
+      previous.length
+        ? `[PREVIOUS CHAPTERS — everything the reader has read so far, oldest first]:\n\n${previous
+            .map((c) => `### ${c.title}\n${c.text}`)
+            .join("\n\n")}`
+        : "[PREVIOUS CHAPTERS]: none. This is the first chapter; the reader knows nothing yet.",
+      `[AUTHOR COMMENT]:\n${comment}`,
+      `[CHAPTER TO REVISE]:\n${proseToRevise}`,
+    ].join("\n\n---\n\n");
     const result = await model.generateContentStream(prompt);
     for await (const chunk of result.stream) yield chunk.text();
   }, "Gagal menghubungi The Editors Panel. Cek koneksi atau limit.");

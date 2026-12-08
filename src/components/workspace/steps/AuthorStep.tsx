@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { Check, Copy, Save } from "lucide-react";
 import { countWords, htmlToText } from "@/lib/text";
+import { CommentPanel } from "../CommentPanel";
 import { ProseEditor, ProseView } from "../ProseEditor";
 
 export function AuthorStep({
+  chapterId,
   prose,
   forgedSnapshot,
   locked,
@@ -13,6 +15,7 @@ export function AuthorStep({
   onSnapshot,
   onNext,
 }: {
+  chapterId: string;
   prose: string;
   forgedSnapshot: string | null;
   locked: boolean;
@@ -36,6 +39,8 @@ export function AuthorStep({
         Baca dan edit langsung. Perubahanmu tersimpan otomatis.
         {showCompare && " Di sebelah kiri ada versi sebelum revisi AI sebagai pembanding."}
       </p>
+
+      {!locked && <CommentPanel chapterId={chapterId} prose={prose} beforeRevise={onSnapshot} onApply={onChange} />}
 
       <div className={showCompare ? "grid gap-4 lg:grid-cols-2" : ""}>
         {showCompare && (

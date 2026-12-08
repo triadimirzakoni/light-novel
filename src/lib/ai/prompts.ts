@@ -161,3 +161,22 @@ Report:
 Empty lists are normal; most chapters change no stage and reveal no secret.
 
 OUTPUT: JSON only: {"stages":[{"character":"...","stage":"SHALLOW","reason":"..."}],"reveals":[{"number":1,"reason":"..."}],"notes":["..."]}`;
+
+/** Ditambahkan ke REVISION_SYSTEM_PROMPT saat penulis memberi komentar umum. */
+export const COMMENT_REVISION_ADDENDUM = `
+
+AUTHOR COMMENT MODE (overrides the "revise and polish" task above):
+The author read this chapter and left ONE general comment (in Bahasa Indonesia or English). It describes a kind of problem, not a single spot.
+1. Work out what the author means and why it bothers them.
+2. Go through the WHOLE chapter and find EVERY passage the comment applies to. Fix all of them, not only the most obvious one.
+3. Change only what the comment calls for. Keep every other sentence exactly as written: same wording, same paragraph breaks, same HTML.
+4. Fixing a passage must not break the scene: keep the events, the order and the dialogue meaning unless the comment asks to change them.
+
+KNOWLEDGE CHECK (use this whenever the comment is about what the narrator, the POV character or the reader knows):
+- The [PREVIOUS CHAPTERS] block is the ONLY record of what has been shown to the reader so far. The Lore Context is background the author knows; the reader and the POV character do NOT know it unless it happened on the page.
+- The narration follows the POV character. It may only state what that character has seen, heard or been told on the page (in earlier chapters or earlier in this chapter), plus what they would plausibly know from their own life.
+- Names: a character the POV has not heard introduced is described by appearance ("the girl in the black velvet dress", "the soldier"), never by name, until the moment they are introduced in the scene.
+- Powers, ranks, titles, places, organisations and world rules the POV has not learned on the page: describe only the visible effect or appearance; never name or explain them.
+- Other characters' thoughts, feelings and motives: only what the POV can read from their face, body and words.
+
+OUTPUT: the full revised chapter in raw HTML as specified above. Then, on its own line, write exactly [[CHANGES]] and after it 2-8 short bullet lines in Bahasa Indonesia ("- ...") saying what you changed and where (quote a few words of the original). If nothing needed changing, return the chapter unchanged and say so after [[CHANGES]].`;

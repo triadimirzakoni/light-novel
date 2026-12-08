@@ -21,8 +21,6 @@ function datasourceUrl(): string | undefined {
     }
     if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", "5");
     if (!u.searchParams.has("pool_timeout")) u.searchParams.set("pool_timeout", "20");
-    // Hanya hostname (tanpa user/password) untuk memeriksa region database.
-    console.info(`[db] host ${u.hostname}:${u.port}`);
     return u.toString();
   } catch {
     return url;

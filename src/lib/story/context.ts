@@ -61,7 +61,13 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   const chapter = chapterId
     ? await prisma.chapter.findUnique({
         where: { id: chapterId },
-        include: { subArc: { include: { arc: true } } },
+        select: {
+          projectId: true,
+          subArcId: true,
+          order: true,
+          createdAt: true,
+          subArc: { select: { arcId: true, order: true, arc: { select: { order: true } } } },
+        },
       })
     : null;
 
@@ -78,8 +84,20 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   if (!project || project.arcs.length === 0) return seedStoryContext();
 
   const chapters = await prisma.chapter.findMany({
-    where: { projectId: project.id, subArcId: { not: null } },
-    include: { subArc: { include: { arc: true } }, memory: true, stateChanges: true },
+    where: {
+      projectId: project.id,
+      subArcId: { not: null },
+      step: "FINAL",
+      ...(chapterId ? { id: { not: chapterId } } : {}),
+    },
+    select: {
+      title: true,
+      order: true,
+      createdAt: true,
+      subArc: { select: { order: true, arc: { select: { order: true } } } },
+      memory: { select: { summary: true, facts: true } },
+      stateChanges: { select: { kind: true, characterId: true, stage: true, revealId: true, note: true } },
+    },
   });
   const keyOf = (c: { order: number; createdAt: Date; subArc: { order: number; arc: { order: number } } | null }) =>
     c.subArc ? ([c.subArc.arc.order, c.subArc.order, c.order, c.createdAt.getTime()] as PosKey) : null;
@@ -93,7 +111,6 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   const currentKey = chapter ? keyOf(chapter) : null;
 
   const priorFinals = chapters
-    .filter((c) => c.step === "FINAL" && c.id !== chapterId)
     .map((c) => ({ c, key: keyOf(c)! }))
     .filter(({ key }) => !currentKey || compareKeys(key, currentKey) < 0)
     .sort((a, b) => compareKeys(a.key, b.key))

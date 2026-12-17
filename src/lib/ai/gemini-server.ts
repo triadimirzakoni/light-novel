@@ -4,12 +4,13 @@ import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type ModelParams 
 import {
   ARC_PLAN_SYSTEM_PROMPT,
   BASE_SYSTEM_PROMPT,
-  COMMENT_REVISION_ADDENDUM,
+  COMMENT_REVISION_SYSTEM_PROMPT,
   FINAL_DETECT_SYSTEM_PROMPT,
   MEMORY_SYSTEM_PROMPT,
   REVIEW_SYSTEM_PROMPT,
   REVISION_SYSTEM_PROMPT,
   SUGGEST_SYSTEM_PROMPT,
+  TARGETED_REVISION_SYSTEM_PROMPT,
 } from "./prompts";
 import { renderLoreContext } from "./lore";
 import {
@@ -157,9 +158,10 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
       yield* fakeRevision(proseToRevise, notes);
       return;
     }
+    const systemPrompt = notes.length ? TARGETED_REVISION_SYSTEM_PROMPT : REVISION_SYSTEM_PROMPT;
     const model = resilientModel({
       model: "gemini-3.5-flash",
-      systemInstruction: REVISION_SYSTEM_PROMPT + "\n" + (await buildLoreContext("revision", chapterId)),
+      systemInstruction: systemPrompt + "\n" + (await buildLoreContext("revision", chapterId)),
       generationConfig: { temperature: notes.length ? 0.4 : 0.6, topP: 0.9 },
     });
     const prompt = notes.length
@@ -185,8 +187,7 @@ export function streamCommentRevision(proseToRevise: string, chapterId: string, 
     }
     const model = resilientModel({
       model: "gemini-3.5-flash",
-      systemInstruction:
-        REVISION_SYSTEM_PROMPT + COMMENT_REVISION_ADDENDUM + "\n\n" + (await buildLoreContext("revision", chapterId)),
+      systemInstruction: COMMENT_REVISION_SYSTEM_PROMPT + "\n\n" + (await buildLoreContext("revision", chapterId)),
       generationConfig: { temperature: 0.3, topP: 0.9 },
     });
     const previous = await getPreviousChapters(chapterId, 6, 30_000);
@@ -235,12 +236,33 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string): P
   const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: REVIEW_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
-    generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: SchemaType.OBJECT,
+        properties: {
+          notes: {
+            type: SchemaType.ARRAY,
+            items: {
+              type: SchemaType.OBJECT,
+              properties: {
+                paragraph: { type: SchemaType.INTEGER, nullable: true },
+                category: { type: SchemaType.STRING, format: "enum", enum: [...REVIEW_CATEGORIES] },
+                severity: { type: SchemaType.STRING, format: "enum", enum: ["high", "medium", "low"] },
+                issue: { type: SchemaType.STRING },
+                suggestion: { type: SchemaType.STRING },
+              },
+              required: ["paragraph", "category", "severity", "issue", "suggestion"],
+            },
+          },
+        },
+        required: ["notes"],
+      },
+    },
   });
   const numbered = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
-  const response = await model.generateContent(`CHAPTER TO REVIEW:\n${numbered}`);
-  const raw = response.response.text().replace(/^\s*```(?:json)?|```\s*$/g, "");
-  return normalizeNotes(JSON.parse(raw));
+  return normalizeNotes(await model.generateJson(`CHAPTER TO REVIEW:\n${numbered}`));
 }
 
 function parseJson(text: string): unknown {
@@ -256,7 +278,18 @@ export async function generateMemory(
   const model = resilientModel({
     model: "gemini-3.5-flash",
     systemInstruction: MEMORY_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
-    generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: SchemaType.OBJECT,
+        properties: {
+          summary: { type: SchemaType.STRING },
+          facts: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+        },
+        required: ["summary", "facts"],
+      },
+    },
   });
   const prompt = [
     `[CONTINUITY FACTS BEFORE THIS CHAPTER]:\n${args.previousFacts.map((f) => `- ${f}`).join("\n") || "- (none)"}`,
@@ -363,7 +396,40 @@ export async function detectFinalChanges(chapterId: string, proseHtml: string): 
     const model = resilientModel({
       model: "gemini-3.5-flash",
       systemInstruction: FINAL_DETECT_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + renderLoreContext(ctx, "qc"),
-      generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: SchemaType.OBJECT,
+          properties: {
+            stages: {
+              type: SchemaType.ARRAY,
+              items: {
+                type: SchemaType.OBJECT,
+                properties: {
+                  character: { type: SchemaType.STRING },
+                  stage: { type: SchemaType.STRING, format: "enum", enum: STAGES.filter((s) => s !== "SEEKER") },
+                  reason: { type: SchemaType.STRING },
+                },
+                required: ["character", "stage", "reason"],
+              },
+            },
+            reveals: {
+              type: SchemaType.ARRAY,
+              items: {
+                type: SchemaType.OBJECT,
+                properties: {
+                  number: { type: SchemaType.INTEGER },
+                  reason: { type: SchemaType.STRING },
+                },
+                required: ["number", "reason"],
+              },
+            },
+            notes: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+          },
+          required: ["stages", "reveals", "notes"],
+        },
+      },
     });
     const prompt = [
       `[CHARACTERS AND CURRENT STAGE]:\n${characters.map((c) => `- ${c.name}: ${STAGE_LABEL[c.stage]}`).join("\n")}`,

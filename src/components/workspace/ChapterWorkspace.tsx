@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -99,6 +99,17 @@ export default function ChapterWorkspace({
   const [review, setReview] = useState<ReviewState | null>(chapter.review);
   const locked = step === "FINAL";
   const [autopilotRunning, setAutopilotRunning] = useState(false);
+  const [autopilotWarning, setAutopilotWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!autopilotRunning) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [autopilotRunning]);
 
   const beatSaver = useDebouncedSave<BeatDTO[]>((b) => saveBeats(id, b));
   const proseSaver = useDebouncedSave<{ html: string; step?: ChapterStepKey }>((v) => saveProse(id, v.html, { step: v.step }));
@@ -117,6 +128,7 @@ export default function ChapterWorkspace({
         : "saved";
 
   const goTo = async (t: Tab) => {
+    if (autopilotRunning) return;
     await flushAll();
     setTab(t);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -128,6 +140,12 @@ export default function ChapterWorkspace({
     setBeats(next);
     beatSaver.schedule(next);
     if (step === "PLAN" && next.some((b) => b.content.trim())) setStep("DRAFT");
+  };
+
+  const onBeatForged = async (next: BeatDTO[]) => {
+    setBeats(next);
+    beatSaver.schedule(next);
+    await beatSaver.flush();
   };
 
   const onBeatsForged = async (next: BeatDTO[]) => {
@@ -152,6 +170,8 @@ export default function ChapterWorkspace({
 
   const onForgeFinished = async (html: string) => {
     await flushAll();
+    setProse(html);
+    if (!after(step, "FORGED")) setStep("FORGED");
     await saveProse(id, html, { step: after(step, "FORGED") ? undefined : "FORGED", snapshot: "FORGED" });
     setForgedSnapshot(html);
   };
@@ -216,14 +236,20 @@ export default function ChapterWorkspace({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => title !== chapter.title && renameChapter(id, title)}
-              className="w-full bg-transparent font-semibold text-zinc-100 outline-none"
+              disabled={locked || autopilotRunning}
+              className="w-full bg-transparent font-semibold text-zinc-100 outline-none disabled:opacity-70"
               aria-label="Judul chapter"
             />
           </div>
           <span className={`shrink-0 text-[11px] ${saveStatus === "error" ? "text-red-400" : "text-zinc-500"}`}>
             {STATUS_TEXT[saveStatus]}
           </span>
-          <button onClick={onDelete} className="text-zinc-600 hover:text-red-400" aria-label="Hapus chapter">
+          <button
+            onClick={onDelete}
+            disabled={autopilotRunning}
+            className="text-zinc-600 hover:text-red-400 disabled:opacity-40"
+            aria-label="Hapus chapter"
+          >
             <Trash2 size={16} />
           </button>
         </div>
@@ -232,7 +258,8 @@ export default function ChapterWorkspace({
             <button
               key={t.key}
               onClick={() => goTo(t.key)}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs ${
+              disabled={autopilotRunning}
+              className={`shrink-0 rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${
                 tab === t.key ? "bg-emerald-700 text-white" : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800"
               }`}
             >
@@ -251,17 +278,26 @@ export default function ChapterWorkspace({
         )}
         <p className="text-xs text-zinc-500">Status: {STEP_LABEL[step]}</p>
 
-        {((tab === "plan" || tab === "forge") && !locked && !after(step, "FORGED")) || autopilotRunning ? (
+        {((tab === "plan" || tab === "forge" || tab === "review" || tab === "revise") && !locked) || autopilotRunning ? (
           <AutopilotPanel
             onRunningChange={setAutopilotRunning}
             chapterId={id}
+            step={step}
             beats={beats}
+            prose={prose}
+            forgedSnapshot={forgedSnapshot}
             review={review}
-            onBeatsForged={onBeatsForged}
+            onBeatForged={onBeatForged}
             onForgeFinished={onForgeFinished}
             onReviewed={onReviewed}
             onRevised={onRevised}
-            onDone={() => goTo("author")}
+            onDone={(warning) => {
+              setAutopilotWarning(warning ?? null);
+              void flushAll().then(() => {
+                setTab("author");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              });
+            }}
           />
         ) : null}
         {tab === "plan" && (
@@ -269,7 +305,7 @@ export default function ChapterWorkspace({
             beats={beats}
             onChange={onBeatsChange}
             subArc={chapter.subArc}
-            locked={locked}
+            locked={locked || autopilotRunning}
             onNext={() => goTo("forge")}
             suggestPanel={
               <SuggestPanel
@@ -287,7 +323,7 @@ export default function ChapterWorkspace({
             chapterId={id}
             beats={beats}
             prose={prose}
-            locked={locked}
+            locked={locked || autopilotRunning}
             hasLaterWork={after(step, "FORGED")}
             onBeatsForged={onBeatsForged}
             onNext={finishForge}
@@ -298,7 +334,7 @@ export default function ChapterWorkspace({
             chapterId={id}
             prose={prose}
             review={review}
-            locked={locked}
+            locked={locked || autopilotRunning}
             onReviewed={onReviewed}
             onChange={onReviewChange}
             onNext={() => goTo("revise")}
@@ -309,7 +345,7 @@ export default function ChapterWorkspace({
             chapterId={id}
             prose={prose}
             review={review}
-            locked={locked}
+            locked={locked || autopilotRunning}
             beforeRevise={flushAll}
             onRevised={onRevised}
             onNext={() => goTo("author")}
@@ -321,6 +357,8 @@ export default function ChapterWorkspace({
             prose={prose}
             forgedSnapshot={forgedSnapshot}
             locked={locked}
+            autopilotWarning={autopilotWarning}
+            onDismissWarning={() => setAutopilotWarning(null)}
             onChange={onAuthorEdit}
             onSnapshot={async () => {
               await flushAll();

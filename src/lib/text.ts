@@ -66,3 +66,57 @@ export function countWords(html: string): number {
   const t = htmlToText(html);
   return t ? t.split(/\s+/).length : 0;
 }
+
+/** Validasi hasil stream Forge: tolak bila ada [ERROR: atau kurang dari 30 kata setelah strip HTML. */
+export function validateForgeStream(
+  raw: string,
+): { ok: true; html: string; words: number } | { ok: false; error: string } {
+  if (!raw.trim() || raw.includes("[ERROR:")) {
+    return { ok: false, error: "Hasil Forge terputus atau mengandung error AI. Prosa lama tidak diubah." };
+  }
+  const html = textToHtml(raw);
+  const words = countWords(html);
+  if (words < 30) {
+    return { ok: false, error: `Hasil Forge terlalu pendek (${words} kata, minimal 30 kata). Prosa lama tidak diubah.` };
+  }
+  return { ok: true, html, words };
+}
+
+/**
+ * Validasi hasil stream Revisi: tolak keras bila ada [ERROR: atau menyusut >50%.
+ * Bila menyusut 25-50%, tetap simpan dengan peringatan.
+ */
+export function validateRevisionStream(
+  raw: string,
+  originalHtml: string,
+): { ok: true; html: string; words: number; warning?: string } | { ok: false; error: string } {
+  if (!raw.trim() || raw.includes("[ERROR:")) {
+    return { ok: false, error: "Hasil revisi terputus atau mengandung error AI. Prosa lama tidak diubah." };
+  }
+  const html = textToHtml(raw);
+  const words = countWords(html);
+  if (words === 0) {
+    return { ok: false, error: "Hasil revisi kosong. Prosa lama tidak diubah." };
+  }
+  const origWords = countWords(originalHtml);
+  if (origWords > 0) {
+    const ratio = words / origWords;
+    if (ratio < 0.5) {
+      const pct = Math.round((1 - ratio) * 100);
+      return {
+        ok: false,
+        error: `Hasil revisi menyusut ${pct}% (${words} dari ${origWords} kata). Ditolak agar naskah tidak terpotong.`,
+      };
+    }
+    if (ratio < 0.75) {
+      const pct = Math.round((1 - ratio) * 100);
+      return {
+        ok: true,
+        html,
+        words,
+        warning: `Hasil revisi menyusut ${pct}% (${words} dari ${origWords} kata). Periksa di mode bandingkan.`,
+      };
+    }
+  }
+  return { ok: true, html, words };
+}

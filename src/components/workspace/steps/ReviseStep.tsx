@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Loader2, Wand2 } from "lucide-react";
 import { streamRevision } from "@/lib/ai/api-client";
-import { textToHtml } from "@/lib/text";
+import { validateRevisionStream } from "@/lib/text";
 import type { ReviewState } from "@/lib/story/types";
 import { CATEGORY_LABEL } from "./ReviewStep";
 
@@ -62,7 +62,13 @@ export function ReviseStep({
       setError("Revisi gagal. Teks chapter tidak diubah.");
       return;
     }
-    await onRevised(textToHtml(out));
+    const check = validateRevisionStream(out, prose);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    await onRevised(check.html);
+    if (check.warning) setError(check.warning);
     setDone(true);
   };
 

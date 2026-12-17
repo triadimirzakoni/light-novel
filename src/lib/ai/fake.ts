@@ -19,7 +19,7 @@ async function* chunked(text: string) {
 export async function* fakeProse(draft: string) {
   const firstLine = draft.trim().split("\n")[0]?.slice(0, 80) || "the beat";
   yield* chunked(
-    `Fog pressed against the rusted iron carriages like a held breath.\n\n*Count the exits. There are none.*\n\n[FAKE AI] Scene expanded from: "${firstLine}".\n\nSebastian clicked his tongue. "Blasphemous."`,
+    `Fog pressed against the rusted iron carriages like a held breath, swallowing the distant lanterns along the bridge.\n\n*Count the exits. There are none.*\n\n[FAKE AI] Scene expanded from: "${firstLine}". Julian kept his hand near his coat pocket while the wind rattled the chains.\n\nSebastian clicked his tongue. "Blasphemous."`,
   );
 }
 

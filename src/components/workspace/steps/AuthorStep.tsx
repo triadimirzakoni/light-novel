@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Save } from "lucide-react";
+import { AlertTriangle, Check, Copy, Save } from "lucide-react";
 import { countWords, htmlToText } from "@/lib/text";
 import { CommentPanel } from "../CommentPanel";
 import { ProseEditor, ProseView } from "../ProseEditor";
@@ -11,6 +11,8 @@ export function AuthorStep({
   prose,
   forgedSnapshot,
   locked,
+  autopilotWarning,
+  onDismissWarning,
   onChange,
   onSnapshot,
   onNext,
@@ -19,6 +21,8 @@ export function AuthorStep({
   prose: string;
   forgedSnapshot: string | null;
   locked: boolean;
+  autopilotWarning?: string | null;
+  onDismissWarning?: () => void;
   onChange: (html: string) => void;
   onSnapshot: () => Promise<void>;
   onNext: () => void;
@@ -35,6 +39,18 @@ export function AuthorStep({
 
   return (
     <div className="space-y-4">
+      {autopilotWarning && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-800/80 bg-red-950/40 p-3 text-sm text-red-200">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" />
+          <div className="flex-1">{autopilotWarning}</div>
+          {onDismissWarning && (
+            <button onClick={onDismissWarning} className="text-xs text-red-300 underline hover:text-red-100">
+              Tutup
+            </button>
+          )}
+        </div>
+      )}
+
       <p className="text-sm text-zinc-400">
         Baca dan edit langsung. Perubahanmu tersimpan otomatis.
         {showCompare && " Di sebelah kiri ada versi sebelum revisi AI sebagai pembanding."}

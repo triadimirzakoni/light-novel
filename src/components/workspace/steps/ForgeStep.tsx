@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { streamBeat } from "@/lib/ai/api-client";
-import { countWords, htmlToText, textToHtml } from "@/lib/text";
+import { countWords, htmlToText, validateForgeStream } from "@/lib/text";
 import type { BeatDTO } from "@/lib/story/types";
 import { ProseView } from "../ProseEditor";
 
@@ -56,7 +56,12 @@ export function ForgeStep({
       setError(`Adegan ${index + 1} gagal di-forge. Hasil lama (bila ada) tidak diubah.`);
       return null;
     }
-    const next = current.map((b, j) => (j === index ? { ...b, forged: textToHtml(out) } : b));
+    const check = validateForgeStream(out);
+    if (!check.ok) {
+      setError(`Adegan ${index + 1}: ${check.error}`);
+      return null;
+    }
+    const next = current.map((b, j) => (j === index ? { ...b, forged: check.html } : b));
     await onBeatsForged(next);
     return next;
   };

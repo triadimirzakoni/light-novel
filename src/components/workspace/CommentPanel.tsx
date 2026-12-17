@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Loader2, MessageSquareText, Undo2 } from "lucide-react";
 import { streamRevision } from "@/lib/ai/api-client";
-import { textToHtml } from "@/lib/text";
+import { validateRevisionStream } from "@/lib/text";
 
 const MARKER = "[[CHANGES]]";
 
@@ -54,12 +54,16 @@ export function CommentPanel({
     });
     setStreaming(null);
     const { prose: revised, changes } = splitChanges(out);
-    const html = textToHtml(revised);
-    if (!ok || !html) {
+    const check = validateRevisionStream(revised, prose);
+    if (!ok) {
       setError("Perbaikan gagal. Teks chapter tidak diubah.");
       return;
     }
-    onApply(html);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    onApply(check.html);
     setResult({ comment: text, changes, previous });
     setComment("");
   };

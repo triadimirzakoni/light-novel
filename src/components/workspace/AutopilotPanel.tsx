@@ -1,22 +1,49 @@
 // src/components/workspace/AutopilotPanel.tsx
-// Autopilot: Forge semua adegan -> Review AI -> Revisi AI, lalu berhenti di Review Kamu.
+// Autopilot: Forge adegan yang belum -> Review AI -> 1x Revisi AI (Pilihan B), lalu berhenti di Review Kamu.
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Loader2, Rocket, Square } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
 import { requestReview, streamBeat, streamRevision } from "@/lib/ai/api-client";
-import { htmlToParagraphs, htmlToText, textToHtml } from "@/lib/text";
-import type { BeatDTO, ReviewState } from "@/lib/story/types";
+import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStream } from "@/lib/text";
+import type { BeatDTO, ChapterStepKey, ReviewState } from "@/lib/story/types";
 import { buildRevisionNotes } from "./steps/ReviseStep";
 
 type LogLine = { text: string; state: "running" | "done" | "error" | "info" };
+type StageState = "idle" | "running" | "done" | "skipped" | "error";
+
+const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY"]);
+
+function StagePill({ label, state }: { label: string; state: StageState }) {
+  const cls =
+    state === "running"
+      ? "border-violet-500/70 bg-violet-900/40 text-violet-200"
+      : state === "done"
+        ? "border-emerald-700/60 bg-emerald-950/40 text-emerald-300"
+        : state === "error"
+          ? "border-red-700/60 bg-red-950/40 text-red-300"
+          : state === "skipped"
+            ? "border-zinc-700 bg-zinc-900/60 text-zinc-400"
+            : "border-zinc-800 bg-zinc-950/50 text-zinc-500";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}>
+      {state === "running" && <Loader2 size={10} className="animate-spin" />}
+      {state === "done" && <Check size={10} />}
+      {state === "error" && <AlertTriangle size={10} />}
+      {label}
+    </span>
+  );
+}
 
 export function AutopilotPanel({
   onRunningChange,
   chapterId,
+  step,
   beats,
+  prose,
+  forgedSnapshot,
   review,
-  onBeatsForged,
+  onBeatForged,
   onForgeFinished,
   onReviewed,
   onRevised,
@@ -24,20 +51,37 @@ export function AutopilotPanel({
 }: {
   onRunningChange: (running: boolean) => void;
   chapterId: string;
+  step: ChapterStepKey;
   beats: BeatDTO[];
+  prose: string;
+  forgedSnapshot: string | null;
   review: ReviewState | null;
-  onBeatsForged: (beats: BeatDTO[]) => Promise<void>;
-  /** Simpan snapshot FORGED dari teks gabungan. */
+  /** Simpan beat per adegan tanpa menulis prose berulang. */
+  onBeatForged: (beats: BeatDTO[]) => Promise<void>;
+  /** Simpan snapshot FORGED sekali setelah semua adegan selesai. */
   onForgeFinished: (html: string) => Promise<void>;
   onReviewed: (review: ReviewState) => Promise<void>;
   onRevised: (html: string) => Promise<void>;
-  /** Pindah ke Review Kamu. */
-  onDone: () => void;
+  /** Pindah ke Review Kamu dengan peringatan opsional. */
+  onDone: (warning?: string) => void;
 }) {
   const [log, setLog] = useState<LogLine[]>([]);
   const [running, setRunning] = useState(false);
+  const [hasError, setHasError] = useState(false);
+  const [forgeProgress, setForgeProgress] = useState<{ done: number; total: number; state: StageState } | null>(null);
+  const [reviewState, setReviewState] = useState<StageState>("idle");
+  const [reviseState, setReviseState] = useState<StageState>("idle");
   const stopRef = useRef(false);
-  const ready = beats.some((b) => b.content.trim());
+
+  const nonEmptyBeats = beats.filter((b) => b.content.trim());
+  const ready = nonEmptyBeats.length > 0 || Boolean(prose.trim());
+  const initialForgedCount = nonEmptyBeats.filter((b) => b.forged).length;
+  const isResume =
+    initialForgedCount > 0 ||
+    step === "FORGED" ||
+    step === "AI_REVIEWED" ||
+    step === "AI_REVISED" ||
+    step === "AUTHOR_REVIEW";
 
   const push = (text: string, state: LogLine["state"] = "running") => setLog((l) => [...l, { text, state }]);
   const settle = (state: LogLine["state"], text?: string) =>
@@ -46,71 +90,163 @@ export function AutopilotPanel({
   const run = async () => {
     stopRef.current = false;
     setRunning(true);
+    setHasError(false);
     onRunningChange(true);
     setLog([]);
+
+    const totalBeats = nonEmptyBeats.length;
+    let forgedDone = initialForgedCount;
+    setForgeProgress({ done: forgedDone, total: totalBeats, state: totalBeats > 0 && forgedDone < totalBeats ? "running" : "done" });
+    setReviewState("idle");
+    setReviseState("idle");
+
     try {
       // 1. Forge adegan yang belum punya hasil.
       let current = beats;
+      let didForge = false;
       for (let i = 0; i < current.length; i++) {
         const beat = current[i];
         if (!beat.content.trim() || beat.forged) continue;
-        if (stopRef.current) return push("Dihentikan.", "info");
+        if (stopRef.current) {
+          setForgeProgress({ done: forgedDone, total: totalBeats, state: "idle" });
+          return push("Dihentikan oleh penulis.", "info");
+        }
+        setForgeProgress({ done: forgedDone, total: totalBeats, state: "running" });
         push(`Forge adegan ${i + 1}…`);
         const previousProse = htmlToText(current.slice(0, i).map((b) => b.forged).join(""));
         let out = "";
         const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input }, (c) => {
           out += c;
         });
-        if (!ok) return settle("error", `Adegan ${i + 1} gagal di-forge. Autopilot berhenti; coba lagi.`);
-        current = current.map((b, j) => (j === i ? { ...b, forged: textToHtml(out) } : b));
-        await onBeatsForged(current);
-        settle("done", `Adegan ${i + 1} selesai (${out.split(/\s+/).filter(Boolean).length} kata)`);
+        const check = ok ? validateForgeStream(out) : null;
+        if (!ok || !check || !check.ok) {
+          setForgeProgress({ done: forgedDone, total: totalBeats, state: "error" });
+          setHasError(true);
+          return settle(
+            "error",
+            check && !check.ok
+              ? `Adegan ${i + 1}: ${check.error}`
+              : `Adegan ${i + 1} gagal di-forge. Autopilot berhenti; coba lagi.`,
+          );
+        }
+        current = current.map((b, j) => (j === i ? { ...b, forged: check.html } : b));
+        didForge = true;
+        forgedDone += 1;
+        await onBeatForged(current);
+        setForgeProgress({ done: forgedDone, total: totalBeats, state: "running" });
+        settle("done", `Adegan ${i + 1} selesai (${check.words} kata)`);
       }
+
       const composed = current.map((b) => b.forged).filter(Boolean).join("");
-      if (!composed.trim()) return push("Belum ada adegan yang terisi.", "error");
-      await onForgeFinished(composed);
+      const targetProse = didForge ? composed : prose.trim() ? prose : composed;
+      if (!targetProse.trim()) {
+        setForgeProgress({ done: forgedDone, total: totalBeats, state: "error" });
+        setHasError(true);
+        return push("Belum ada adegan atau prosa yang terisi.", "error");
+      }
+      if (didForge || targetProse !== forgedSnapshot) {
+        await onForgeFinished(targetProse);
+      }
+      setForgeProgress({ done: forgedDone, total: totalBeats, state: "done" });
 
-      // 2. Review AI.
-      if (stopRef.current) return push("Dihentikan.", "info");
-      push("Review AI…");
-      const paragraphs = htmlToParagraphs(composed);
-      const res = await requestReview(composed, chapterId);
-      if (!res.notes) return settle("error", res.error ?? "Review AI gagal. Autopilot berhenti.");
-      const reviewed: ReviewState = {
-        notes: res.notes.map((n) => ({
-          ...n,
-          quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
-        })),
-        extra: review?.extra ?? "",
-      };
-      await onReviewed(reviewed);
-      const notes = buildRevisionNotes(reviewed);
-      settle("done", `Review AI: ${res.notes.length} catatan, ${notes.length} dipakai untuk revisi`);
+      // 2. Review AI (lewati jika review sudah ada untuk prosa yang sama).
+      if (stopRef.current) return push("Dihentikan oleh penulis.", "info");
+      const paragraphs = htmlToParagraphs(targetProse);
+      let reviewed: ReviewState;
+      const canSkipReview = Boolean(review && review.notes.length > 0 && targetProse === (didForge ? targetProse : forgedSnapshot));
 
-      // 3. Revisi AI (hanya bila ada catatan terpilih).
-      if (!notes.length) {
-        push("Tidak ada catatan penting, revisi dilewati.", "info");
+      if (canSkipReview && review) {
+        setReviewState("skipped");
+        reviewed = review;
+        push("Review AI sudah ada untuk prosa ini, dilewati.", "info");
       } else {
-        if (stopRef.current) return push("Dihentikan.", "info");
-        push("Revisi AI…");
+        setReviewState("running");
+        push("Review AI…");
+        let res = await requestReview(targetProse, chapterId);
+        if (!res.notes) {
+          settle("info", "Review AI gagal sementara, mencoba ulang 1x…");
+          await new Promise((r) => setTimeout(r, 1200));
+          res = await requestReview(targetProse, chapterId);
+        }
+        if (!res.notes) {
+          setReviewState("error");
+          setHasError(true);
+          return settle("error", res.error ?? "Review AI gagal. Autopilot berhenti.");
+        }
+        reviewed = {
+          notes: res.notes.map((n) => ({
+            ...n,
+            quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
+          })),
+          extra: review?.extra ?? "",
+        };
+        await onReviewed(reviewed);
+        setReviewState("done");
+        settle("done", `Review AI: ${res.notes.length} catatan ditemukan`);
+      }
+
+      // 3. Cek temuan berat & jalankan maksimal 1x Revisi AI (Pilihan B).
+      const heavyNotes = reviewed.notes.filter((n) => n.severity === "high" && HEAVY_CATEGORIES.has(n.category));
+      const highCount = reviewed.notes.filter((n) => n.severity === "high").length;
+      const hasHeavy = heavyNotes.length > 0 || highCount >= 3;
+      const hasImportant = reviewed.notes.some((n) => n.severity === "high" || n.severity === "medium");
+      const notes = buildRevisionNotes(reviewed);
+
+      const warnings: string[] = [];
+      if (hasHeavy) {
+        warnings.push(
+          `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
+        );
+      }
+
+      if (!hasImportant || !notes.length) {
+        setReviseState("skipped");
+        push("Tidak ada catatan penting atau sedang, Revisi AI dilewati.", "info");
+      } else {
+        if (stopRef.current) return push("Dihentikan oleh penulis.", "info");
+        setReviseState("running");
+        push(`Revisi AI (1x putaran, ${notes.length} catatan)…`);
         let out = "";
-        const ok = await streamRevision({ prose: composed, chapterId, notes }, (c) => {
+        const ok = await streamRevision({ prose: targetProse, chapterId, notes }, (c) => {
           out += c;
         });
-        if (!ok) return settle("error", "Revisi gagal. Hasil forge dan review tetap tersimpan.");
-        await onRevised(textToHtml(out));
-        settle("done", "Revisi AI selesai");
+        const check = ok ? validateRevisionStream(out, targetProse) : null;
+        if (!ok || !check || !check.ok) {
+          setReviseState("error");
+          setHasError(true);
+          return settle(
+            "error",
+            check && !check.ok ? check.error : "Revisi gagal. Hasil forge dan review tetap tersimpan.",
+          );
+        }
+        await onRevised(check.html);
+        setReviseState("done");
+        if (check.warning) {
+          warnings.push(check.warning);
+          settle("done", `Revisi AI selesai — ${check.warning}`);
+        } else {
+          settle("done", "Revisi AI selesai");
+        }
       }
-      push("Selesai. Silakan baca dan edit di Review Kamu.", "done");
-      onDone();
+
+      push(
+        warnings.length
+          ? "Autopilot berhenti di Review Kamu dengan peringatan. Silakan periksa naskah."
+          : "Selesai. Silakan baca dan edit di Review Kamu.",
+        warnings.length ? "info" : "done",
+      );
+      onDone(warnings.length ? warnings.join(" ") : undefined);
     } finally {
       setRunning(false);
       onRunningChange(false);
     }
   };
 
+  const shownDone = forgeProgress ? forgeProgress.done : initialForgedCount;
+  const shownTotal = forgeProgress ? forgeProgress.total : nonEmptyBeats.length;
+
   return (
-    <section className="space-y-2 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
+    <section className="space-y-2.5 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="flex flex-1 items-center gap-2 font-semibold text-violet-300">
           <Rocket size={16} /> Autopilot
@@ -123,19 +259,40 @@ export function AutopilotPanel({
             <Square size={12} /> Hentikan setelah langkah ini
           </button>
         ) : (
-          <button
-            onClick={run}
-            disabled={!ready}
-            className="flex items-center gap-1.5 rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-40"
-          >
-            <Rocket size={14} /> Jalankan sampai Review Kamu
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasError && (
+              <button
+                onClick={run}
+                disabled={!ready}
+                className="flex items-center gap-1.5 rounded-md border border-red-700/70 bg-red-950/40 px-3 py-1.5 text-sm font-medium text-red-200 hover:bg-red-900/50 disabled:opacity-40"
+              >
+                <RotateCcw size={14} /> Coba lagi
+              </button>
+            )}
+            <button
+              onClick={run}
+              disabled={!ready}
+              className="flex items-center gap-1.5 rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-40"
+            >
+              <Rocket size={14} /> {isResume ? "Lanjutkan Autopilot" : "Jalankan sampai Review Kamu"}
+            </button>
+          </div>
         )}
       </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+        <StagePill label={`Forge ${shownDone}/${shownTotal}`} state={forgeProgress?.state ?? "idle"} />
+        <span>→</span>
+        <StagePill label="Review AI" state={reviewState} />
+        <span>→</span>
+        <StagePill label="Revisi AI" state={reviseState} />
+      </div>
+
       <p className="text-xs text-zinc-400">
-        Forge semua adegan, Review AI, lalu Revisi AI dengan catatan yang penting dan sedang. Berhenti di Review Kamu supaya
-        kamu baca dulu. Adegan yang sudah di-forge tidak diulang.
+        Forge adegan yang belum, Review AI, lalu maksimal 1x Revisi AI untuk catatan penting dan sedang. Berhenti di Review
+        Kamu supaya kamu baca dulu.
       </p>
+
       {log.length > 0 && (
         <ul className="space-y-1 text-sm">
           {log.map((l, i) => (
@@ -146,13 +303,15 @@ export function AutopilotPanel({
               }`}
             >
               {l.state === "running" ? (
-                <Loader2 size={12} className="animate-spin" />
+                <Loader2 size={12} className="shrink-0 animate-spin" />
               ) : l.state === "done" ? (
-                <Check size={12} className="text-emerald-400" />
+                <Check size={12} className="shrink-0 text-emerald-400" />
+              ) : l.state === "error" ? (
+                <AlertTriangle size={12} className="shrink-0 text-red-400" />
               ) : (
-                <span className="w-3" />
+                <span className="w-3 shrink-0" />
               )}
-              {l.text}
+              <span>{l.text}</span>
             </li>
           ))}
         </ul>

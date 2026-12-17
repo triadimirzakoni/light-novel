@@ -261,8 +261,15 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string): P
       },
     },
   });
+  const previous = chapterId ? await getPreviousChapters(chapterId, 2, 2500) : [];
+  const prevBlock = previous.length
+    ? `[PREVIOUS CHAPTERS — for POV knowledge boundary]:\n\n${previous
+        .map((c) => `### ${c.title}\n${c.text}`)
+        .join("\n\n")
+        .slice(-5000)}\n\n`
+    : "";
   const numbered = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
-  return normalizeNotes(await model.generateJson(`CHAPTER TO REVIEW:\n${numbered}`));
+  return normalizeNotes(await model.generateJson(`${prevBlock}CHAPTER TO REVIEW:\n${numbered}`));
 }
 
 function parseJson(text: string): unknown {

@@ -86,9 +86,23 @@ export function validateForgeStream(
  * Validasi hasil stream Revisi: tolak keras bila ada [ERROR: atau menyusut >50%.
  * Bila menyusut 25-50%, tetap simpan dengan peringatan.
  */
+/** Bagian paragraf hasil revisi yang tidak ada (persis) di naskah asli, 0..1. */
+export function changedParagraphRatio(beforeHtml: string, afterHtml: string): number {
+  const norm = (p: string) => p.replace(/\s+/g, " ").trim();
+  const before = new Set(htmlToParagraphs(beforeHtml).map(norm));
+  const after = htmlToParagraphs(afterHtml).map(norm);
+  if (!after.length) return 0;
+  return after.filter((p) => !before.has(p)).length / after.length;
+}
+
+/** Revisi terarah dengan sedikit catatan seharusnya tidak mengubah sebagian besar paragraf. */
+const FEW_NOTES = 5;
+const MAX_CHANGED_FOR_FEW_NOTES = 0.35;
+
 export function validateRevisionStream(
   raw: string,
   originalHtml: string,
+  noteCount = 0,
 ): { ok: true; html: string; words: number; warning?: string } | { ok: false; error: string } {
   if (!raw.trim() || raw.includes("[ERROR:")) {
     return { ok: false, error: "Hasil revisi terputus atau mengandung error AI. Prosa lama tidak diubah." };
@@ -115,6 +129,17 @@ export function validateRevisionStream(
         html,
         words,
         warning: `Hasil revisi menyusut ${pct}% (${words} dari ${origWords} kata). Periksa di mode bandingkan.`,
+      };
+    }
+  }
+  if (noteCount > 0 && noteCount <= FEW_NOTES) {
+    const changed = changedParagraphRatio(originalHtml, html);
+    if (changed > MAX_CHANGED_FOR_FEW_NOTES) {
+      return {
+        ok: true,
+        html,
+        words,
+        warning: `Revisi mengubah ${Math.round(changed * 100)}% paragraf padahal hanya ada ${noteCount} catatan. Gaya tulisanmu mungkin ikut berubah; periksa di mode bandingkan.`,
       };
     }
   }

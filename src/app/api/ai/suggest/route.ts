@@ -2,6 +2,9 @@
 import { isTransientAIError, suggestBeats } from "@/lib/ai/gemini-server";
 import { optionalId, readBody } from "../_shared";
 
+// Panggilan Gemini bisa lama (chapter panjang, Gemini penuh): beri batas 5 menit, bukan bawaan platform.
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   const body = await readBody<{ guidance: string; chapterId?: unknown }>(request, ["guidance"]);
   if (body instanceof Response) return body;

@@ -9,6 +9,9 @@ import { STAGES, type StageKey } from "./stages";
 import { htmlToText } from "@/lib/text";
 
 const MAX_STORY_SO_FAR = 15;
+/** Jumlah memori terakhir yang fakta jangka panjangnya ikut dibawa. */
+const CARRY_MEMORIES = 3;
+const CARRY_TAGS = /^\s*\[(JANJI\/KONFLIK|PENGETAHUAN)\]/i;
 
 type PosKey = [number, number, number, number];
 
@@ -128,11 +131,25 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
 
   const withMemory = priorFinals.filter((c) => c.memory);
   const lastFinal = priorFinals.at(-1);
-  // Fakta kontinuitas = memori AI chapter final terakhir + catatan penulis di chapter itu.
+  const lastMemory = withMemory.at(-1);
+  // Fakta kontinuitas = memori terakhir yang ADA (bukan sekadar chapter final terakhir,
+  // supaya satu memori yang gagal dibuat tidak mengosongkan kontinuitas)
+  // + janji/konflik dan pengetahuan dari 2 memori sebelumnya (fakta jangka panjang)
+  // + catatan penulis di chapter final terakhir.
+  const carried = withMemory
+    .slice(-CARRY_MEMORIES, -1)
+    .flatMap((c) => toStringArray(c.memory?.facts))
+    .filter((f) => CARRY_TAGS.test(f));
   const continuity = [
-    ...toStringArray(lastFinal?.memory?.facts),
+    ...carried,
+    ...toStringArray(lastMemory?.memory?.facts),
     ...(lastFinal?.stateChanges.filter((sc) => sc.kind === "NOTE" && sc.note).map((sc) => sc.note!) ?? []),
   ];
+  // Chapter final terbaru (maks. 3) yang belum punya memori: diperingatkan ke penulis.
+  const memoryGaps = priorFinals
+    .slice(-CARRY_MEMORIES)
+    .filter((c) => !c.memory)
+    .map((c) => c.title);
 
   return {
     projectTitle: project.title,
@@ -163,15 +180,24 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
       .map(({ id, order, text }) => ({ id, order, text })),
     storySoFar: withMemory.slice(-MAX_STORY_SO_FAR).map((c) => ({ title: c.title, summary: c.memory!.summary })),
     continuity: [...new Set(continuity)],
+    memoryGaps,
   };
 }
 
-/** Teks lore siap pakai untuk AI. Bila database bermasalah, memakai data seed. */
+/**
+ * Teks lore siap pakai untuk AI. Bila database bermasalah, Forge (mode prose) memakai data seed
+ * supaya tetap bisa menulis; mode lain (review, revisi, memori, usulan) GAGAL dengan pesan jelas,
+ * karena hasil yang dinilai dari konteks palsu lebih berbahaya daripada error.
+ */
 export async function buildLoreContext(mode: LoreMode, chapterId?: string): Promise<string> {
   let ctx: StoryContext;
   try {
     ctx = await getStoryContext(chapterId);
   } catch (error) {
+    if (mode !== "prose") {
+      console.error("Gagal membaca lore dari database:", error);
+      throw new Error("Database tidak bisa dibaca, jadi konteks cerita tidak lengkap. Coba lagi sebentar.");
+    }
     console.error("Gagal membaca lore dari database, memakai data seed:", error);
     ctx = seedStoryContext();
   }
@@ -183,24 +209,10 @@ export async function buildLoreContext(mode: LoreMode, chapterId?: string): Prom
  * adegan pertama chapter ini dengan mulus. Kosong bila tidak ada.
  */
 export async function getPreviousChapterTail(chapterId: string, maxChars = 3000): Promise<string> {
-  const chapter = await prisma.chapter.findUnique({
-    where: { id: chapterId },
-    include: { subArc: { include: { arc: true } } },
-  });
-  if (!chapter?.subArc || !chapter.projectId) return "";
-  const chapters = await prisma.chapter.findMany({
-    where: { projectId: chapter.projectId, subArcId: { not: null }, id: { not: chapterId } },
-    select: { proseContent: true, order: true, createdAt: true, subArc: { select: { order: true, arc: { select: { order: true } } } } },
-  });
-  const key = (c: { order: number; createdAt: Date; subArc: { order: number; arc: { order: number } } | null }) =>
-    [c.subArc!.arc.order, c.subArc!.order, c.order, c.createdAt.getTime()] as PosKey;
-  const current = key(chapter);
-  const previous = chapters
-    .filter((c) => c.proseContent.trim() && compareKeys(key(c), current) < 0)
-    .sort((a, b) => compareKeys(key(a), key(b)))
-    .at(-1);
+  const [previous] = await previousChapterIds(chapterId, 1);
   if (!previous) return "";
-  return htmlToText(previous.proseContent).slice(-maxChars);
+  const row = await prisma.chapter.findUnique({ where: { id: previous }, select: { proseContent: true } });
+  return row ? htmlToText(row.proseContent).slice(-maxChars) : "";
 }
 
 /**
@@ -251,16 +263,35 @@ export async function getPreviousChapters(
   count = 3,
   maxCharsEach = 15_000,
 ): Promise<{ title: string; text: string }[]> {
+  const ids = await previousChapterIds(chapterId, count);
+  if (!ids.length) return [];
+  // Prosa hanya diambil untuk chapter yang dipakai, bukan seluruh proyek.
+  const rows = await prisma.chapter.findMany({ where: { id: { in: ids } }, select: { id: true, title: true, proseContent: true } });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((cid) => {
+    const c = byId.get(cid);
+    if (!c) return [];
+    const text = htmlToText(c.proseContent);
+    // Bila terlalu panjang, simpan awal dan (terutama) akhir chapter.
+    const clipped =
+      text.length > maxCharsEach
+        ? `${text.slice(0, Math.floor(maxCharsEach * 0.3))}\n[...]\n${text.slice(-Math.floor(maxCharsEach * 0.7))}`
+        : text;
+    return [{ title: c.title, text: clipped }];
+  });
+}
+
+/** Id chapter berprosa tepat sebelum chapter ini (urut posisi, terlama dulu), tanpa memuat prosanya. */
+async function previousChapterIds(chapterId: string, count: number): Promise<string[]> {
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
-    include: { subArc: { include: { arc: true } } },
+    select: { projectId: true, order: true, createdAt: true, subArc: { select: { order: true, arc: { select: { order: true } } } } },
   });
   if (!chapter?.subArc || !chapter.projectId) return [];
   const chapters = await prisma.chapter.findMany({
-    where: { projectId: chapter.projectId, subArcId: { not: null }, id: { not: chapterId } },
+    where: { projectId: chapter.projectId, subArcId: { not: null }, id: { not: chapterId }, proseContent: { not: "" } },
     select: {
-      title: true,
-      proseContent: true,
+      id: true,
       order: true,
       createdAt: true,
       subArc: { select: { order: true, arc: { select: { order: true } } } },
@@ -270,16 +301,8 @@ export async function getPreviousChapters(
     [c.subArc!.arc.order, c.subArc!.order, c.order, c.createdAt.getTime()] as PosKey;
   const current = key(chapter);
   return chapters
-    .filter((c) => c.proseContent.trim() && compareKeys(key(c), current) < 0)
+    .filter((c) => compareKeys(key(c), current) < 0)
     .sort((a, b) => compareKeys(key(a), key(b)))
     .slice(-count)
-    .map((c) => {
-      const text = htmlToText(c.proseContent);
-      // Bila terlalu panjang, simpan awal dan (terutama) akhir chapter.
-      const clipped =
-        text.length > maxCharsEach
-          ? `${text.slice(0, Math.floor(maxCharsEach * 0.3))}\n[...]\n${text.slice(-Math.floor(maxCharsEach * 0.7))}`
-          : text;
-      return { title: c.title, text: clipped };
-    });
+    .map((c) => c.id);
 }

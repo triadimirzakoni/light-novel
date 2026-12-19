@@ -4,6 +4,9 @@ import { isAuthenticated } from "@/lib/auth/server";
 import { getChapterPageData } from "@/lib/story/queries";
 import ChapterWorkspace from "@/components/workspace/ChapterWorkspace";
 
+// Server action Finalkan membuat memori lewat Gemini; beri waktu cukup.
+export const maxDuration = 300;
+
 export const metadata = {
   title: "Chapter - Director's Forge",
 };

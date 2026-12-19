@@ -7,7 +7,15 @@ export type ChapterStepKey = "PLAN" | "DRAFT" | "FORGED" | "AI_REVIEWED" | "AI_R
 
 export type BeatDTO = { input: BeatInputKey; content: string; forged: string };
 
-export type ReviewCategory = "LORE" | "STAGE_LIMIT" | "OOC" | "SPOILER" | "CONTINUITY" | "PACING" | "PROSE";
+export type ReviewCategory =
+  | "LORE"
+  | "STAGE_LIMIT"
+  | "OOC"
+  | "SPOILER"
+  | "CONTINUITY"
+  | "POV_LEAK"
+  | "PACING"
+  | "PROSE";
 export type ReviewSeverity = "high" | "medium" | "low";
 
 export type ReviewNote = {
@@ -56,7 +64,18 @@ export type FinalOptions = {
 
 export type SubArcOption = { id: string; label: string };
 
-export const REVIEW_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC", "SPOILER", "CONTINUITY", "PACING", "PROSE"];
+export const REVIEW_CATEGORIES: ReviewCategory[] = [
+  "LORE",
+  "STAGE_LIMIT",
+  "OOC",
+  "SPOILER",
+  "CONTINUITY",
+  "POV_LEAK",
+  "PACING",
+  "PROSE",
+];
+/** Kategori yang boleh direvisi otomatis oleh Autopilot. PACING/PROSE (gaya) diserahkan ke penulis. */
+export const AUTO_REVISE_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC", "SPOILER", "CONTINUITY", "POV_LEAK"];
 
 export type SuggestionOption = { title: string; pitch: string; beats: string[] };
 

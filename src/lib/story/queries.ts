@@ -142,7 +142,7 @@ export async function getChapterPageData(id: string) {
   };
 
   const subArcOptions = chapter.projectId ? await getSubArcOptions(chapter.projectId) : [];
-  return { chapter: dto, finalOptions, subArcOptions };
+  return { chapter: dto, finalOptions, subArcOptions, memoryGaps: chapter.step === "FINAL" ? [] : ctx.memoryGaps ?? [] };
 }
 
 /** Semua data untuk halaman /lore. */

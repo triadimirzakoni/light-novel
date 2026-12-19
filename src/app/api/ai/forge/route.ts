@@ -4,6 +4,9 @@ import type { BeatInputKey } from "@/lib/story/types";
 import type { ScenePosition } from "@/lib/story/forgeSource";
 import { optionalId, readBody, textStreamHeaders } from "../_shared";
 
+// Panggilan Gemini bisa lama (chapter panjang, Gemini penuh): beri batas 5 menit, bukan bawaan platform.
+export const maxDuration = 300;
+
 const INPUTS: BeatInputKey[] = ["DETAIL", "OUTLINE", "AI_SUGGESTED"];
 
 export async function POST(request: Request) {

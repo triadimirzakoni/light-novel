@@ -12,6 +12,7 @@ export const CATEGORY_LABEL: Record<ReviewNote["category"], string> = {
   OOC: "Karakter (OOC)",
   SPOILER: "Spoiler",
   CONTINUITY: "Kontinuitas",
+  POV_LEAK: "Bocor POV",
   PACING: "Pacing",
   PROSE: "Gaya bahasa",
 };
@@ -66,6 +67,8 @@ export function ReviewStep({
     review && onChange({ ...review, notes: review.notes.map((n, j) => (j === i ? { ...n, selected: !n.selected } : n)) });
 
   const selectedCount = review?.notes.filter((n) => n.selected).length ?? 0;
+  const selectWhere = (pick: (n: ReviewNote) => boolean) =>
+    review && onChange({ ...review, notes: review.notes.map((n) => ({ ...n, selected: pick(n) })) });
 
   return (
     <div className="space-y-4">
@@ -98,6 +101,27 @@ export function ReviewStep({
         </p>
       )}
 
+      {review && review.notes.length > 0 && !locked && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="mr-auto text-zinc-400">
+            {selectedCount} dari {review.notes.length} dipilih
+          </span>
+          {[
+            { label: "Pilih semua", pick: () => true },
+            { label: "Hanya Penting", pick: (n: ReviewNote) => n.severity === "high" },
+            { label: "Kosongkan", pick: () => false },
+          ].map((b) => (
+            <button
+              key={b.label}
+              onClick={() => selectWhere(b.pick)}
+              className="min-h-9 rounded-md border border-zinc-700 px-3 text-zinc-300 hover:bg-zinc-800 sm:min-h-7"
+            >
+              {b.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {review?.notes.map((n, i) => (
         <label key={i} className={`block cursor-pointer rounded-xl border p-3 ${SEVERITY_STYLE[n.severity]}`}>
           <div className="flex items-start gap-3">
@@ -106,7 +130,7 @@ export function ReviewStep({
               checked={n.selected}
               disabled={locked}
               onChange={() => toggle(i)}
-              className="mt-1 h-4 w-4 accent-emerald-600"
+              className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
             />
             <div className="flex-1 space-y-1">
               <div className="flex flex-wrap gap-2 text-[11px]">
@@ -143,10 +167,12 @@ export function ReviewStep({
       )}
 
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-zinc-500">{review ? `${selectedCount} catatan dipilih` : ""}</span>
+        <span className="text-xs text-zinc-500">
+          {review ? `${selectedCount} catatan dipilih` : locked ? "" : "Minta review AI dulu sebelum lanjut."}
+        </span>
         <button
           onClick={onNext}
-          disabled={loading}
+          disabled={loading || (!review && !locked)}
           className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-40"
         >
           Lanjut ke Revisi AI →

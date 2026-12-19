@@ -57,7 +57,13 @@ export async function assignChapter(chapterIdInput: string, subArcIdInput: strin
   await requireAuth();
   const chapterId = id(chapterIdInput);
   const subArcId = id(subArcIdInput);
-  const subArc = await prisma.subArc.findUniqueOrThrow({ where: { id: subArcId }, include: { arc: true } });
+  const [subArc, chapter] = await Promise.all([
+    prisma.subArc.findUniqueOrThrow({ where: { id: subArcId }, include: { arc: true } }),
+    prisma.chapter.findUniqueOrThrow({ where: { id: chapterId }, select: { projectId: true } }),
+  ]);
+  if (chapter.projectId && chapter.projectId !== subArc.arc.projectId) {
+    throw new Error("Sub-arc itu milik proyek lain.");
+  }
   const last = await prisma.chapter.findFirst({ where: { subArcId }, orderBy: { order: "desc" }, select: { order: true } });
   await prisma.chapter.update({
     where: { id: chapterId },
@@ -97,7 +103,10 @@ export async function renameChapter(chapterIdInput: string, titleInput: string) 
 
 export async function deleteChapter(chapterIdInput: string) {
   await requireAuth();
-  await prisma.chapter.delete({ where: { id: id(chapterIdInput) } });
+  const chapterId = id(chapterIdInput);
+  // Chapter final dipakai sebagai memori dan status cerita: harus dibuka lagi dulu sebelum dihapus.
+  await assertEditable(chapterId);
+  await prisma.chapter.delete({ where: { id: chapterId } });
   revalidatePath("/workspace");
 }
 
@@ -183,23 +192,29 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
   const chapter = await prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } });
   if (chapter.step === "FINAL") return { memory: null, memoryError: null };
   if (!chapter.subArcId) throw new Error("Tempatkan chapter ini ke sebuah sub-arc dulu sebelum difinalkan.");
+  const proseContent = chapter.proseContent;
 
   const stages = (changes.stages ?? []).filter((s) => STAGES.includes(s.stage as StageKey));
   const revealIds = (changes.revealIds ?? []).map(id);
   const notes = (changes.notes ?? []).map((n) => text(n, 2000).trim()).filter(Boolean);
 
-  await prisma.$transaction([
-    prisma.stateChange.deleteMany({ where: { chapterId } }),
-    prisma.stateChange.createMany({
+  // Kunci step di dalam transaksi: klik ganda "Finalkan" hanya menghasilkan satu versi FINAL
+  // dan satu panggilan memori.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const lock = await tx.chapter.updateMany({ where: { id: chapterId, step: { not: "FINAL" } }, data: { step: "FINAL" } });
+    if (lock.count === 0) return false;
+    await tx.stateChange.deleteMany({ where: { chapterId } });
+    await tx.stateChange.createMany({
       data: [
         ...stages.map((s) => ({ chapterId, kind: "STAGE" as const, characterId: id(s.characterId), stage: s.stage })),
         ...revealIds.map((revealId) => ({ chapterId, kind: "REVEAL" as const, revealId })),
         ...notes.map((note) => ({ chapterId, kind: "NOTE" as const, note })),
       ],
-    }),
-    prisma.chapterVersion.create({ data: { chapterId, step: "FINAL", content: chapter.proseContent } }),
-    prisma.chapter.update({ where: { id: chapterId }, data: { step: "FINAL" } }),
-  ]);
+    });
+    await tx.chapterVersion.create({ data: { chapterId, step: "FINAL", content: proseContent } });
+    return true;
+  });
+  if (!claimed) return { memory: null, memoryError: null };
   // Memori dibuat setelah status tersimpan; bila AI gagal, chapter tetap final dan memori bisa dibuat ulang.
   const memory = await buildMemory(chapterId).catch((error) => {
     console.error("Gagal membuat memori chapter:", error);
@@ -219,6 +234,7 @@ async function buildMemory(chapterId: string): Promise<MemoryDTO> {
       authorNotes: chapter.stateChanges.filter((s) => s.kind === "NOTE" && s.note).map((s) => s.note!),
     },
     chapterId,
+    ctx,
   );
   if (!memory.summary) throw new Error("AI tidak mengembalikan ringkasan.");
   await prisma.chapterMemory.upsert({

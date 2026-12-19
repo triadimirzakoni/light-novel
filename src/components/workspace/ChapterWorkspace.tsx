@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Rocket, RotateCcw, Trash2 } from "lucide-react";
+import { htmlToParagraphs } from "@/lib/text";
 import {
   deleteChapter,
   finalizeChapter,
@@ -67,6 +68,16 @@ function tabForStep(step: ChapterStepKey): Tab {
   }
 }
 
+/** Langkah minimal agar sebuah tab dianggap selesai. */
+const TAB_DONE_AT: Record<Tab, ChapterStepKey> = {
+  plan: "FORGED",
+  forge: "FORGED",
+  review: "AI_REVIEWED",
+  revise: "AI_REVISED",
+  author: "FINAL",
+  final: "FINAL",
+};
+
 const STATUS_TEXT: Record<SaveStatus, string> = {
   saved: "Tersimpan",
   pending: "Belum tersimpan…",
@@ -78,10 +89,13 @@ export default function ChapterWorkspace({
   chapter,
   finalOptions,
   subArcOptions,
+  memoryGaps = [],
 }: {
   chapter: ChapterDTO;
   finalOptions: FinalOptions;
   subArcOptions: SubArcOption[];
+  /** Chapter final sebelumnya yang belum punya memori AI. */
+  memoryGaps?: string[];
 }) {
   const router = useRouter();
   const id = chapter.id;
@@ -107,6 +121,22 @@ export default function ChapterWorkspace({
   const staleBeats = useStaleBeats(id, beats);
   // Autopilot hanya sampai satu putaran revisi: setelah Revisi AI, lanjutkan manual di Review Kamu.
   const autopilotAvailable = !locked && !after(step, "AI_REVIEWED");
+
+  // Status per tab untuk stepper: selesai, langkah berikutnya, atau basi (perlu diulang).
+  const paragraphs = useMemo(() => htmlToParagraphs(prose), [prose]);
+  const reviewStale = Boolean(
+    review?.notes.some((n) => n.quote && !paragraphs.some((p) => p.startsWith(n.quote!.slice(0, 40)))),
+  );
+  const nextTab: Tab | null = locked ? null : tabForStep(step);
+  const tabState = (t: Tab): "done" | "next" | "stale" | "todo" => {
+    if ((t === "forge" || t === "plan") && staleBeats.size > 0) return "stale";
+    if (t === "review" && reviewStale && !after(step, "AI_REVISED")) return "stale";
+    if (t === nextTab) return "next";
+    const doneAt = TAB_DONE_AT[t];
+    if (step === doneAt || after(step, doneAt)) return t === "review" && !review ? "todo" : "done";
+    return "todo";
+  };
+  const [titleError, setTitleError] = useState(false);
 
   useEffect(() => {
     if (!autopilotRunning) return;
@@ -270,11 +300,19 @@ export default function ChapterWorkspace({
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => title !== chapter.title && renameChapter(id, title)}
+              onBlur={() => {
+                if (title === chapter.title) return;
+                setTitleError(false);
+                renameChapter(id, title).catch(() => setTitleError(true));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               disabled={locked || autopilotRunning}
               className="w-full bg-transparent font-semibold text-zinc-100 outline-none disabled:opacity-70"
               aria-label="Judul chapter"
             />
+            {titleError && <p className="text-[11px] text-red-400">Judul gagal disimpan. Klik judul lalu tekan Enter untuk coba lagi.</p>}
           </div>
           {saveStatus === "error" ? (
             <button
@@ -288,32 +326,71 @@ export default function ChapterWorkspace({
           )}
         </div>
         <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 sm:px-6">
-          {TABS.map((t, i) => (
-            <button
-              key={t.key}
-              ref={(el) => {
-                tabRefs.current[t.key] = el;
-              }}
-              onClick={() => goTo(t.key)}
-              disabled={autopilotRunning}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${
-                tab === t.key ? "bg-emerald-700 text-white" : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800"
-              }`}
-            >
-              {i + 1}. {t.label}
-            </button>
-          ))}
+          {TABS.map((t, i) => {
+            const state = tabState(t.key);
+            return (
+              <button
+                key={t.key}
+                ref={(el) => {
+                  tabRefs.current[t.key] = el;
+                }}
+                onClick={() => goTo(t.key)}
+                disabled={autopilotRunning}
+                title={state === "stale" ? "Perlu diulang: isinya berubah" : state === "next" ? "Langkah berikutnya" : undefined}
+                className={`flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 ${
+                  tab === t.key
+                    ? "bg-emerald-700 text-white"
+                    : state === "next"
+                      ? "bg-zinc-900 text-emerald-300 ring-1 ring-emerald-600/70 hover:bg-zinc-800"
+                      : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800"
+                }`}
+              >
+                {state === "done" && <Check size={12} className={tab === t.key ? "text-white" : "text-emerald-500"} />}
+                {state === "stale" && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-label="perlu diulang" />}
+                {i + 1}. {t.label}
+              </button>
+            );
+          })}
         </nav>
       </header>
 
-      <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-6">
+      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-5 pb-24 sm:px-6 sm:pb-5">
         {!chapter.subArc && (
           <div className="flex flex-col gap-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm sm:flex-row sm:items-center">
             <span className="flex-1 text-amber-300">Chapter ini belum masuk sub-arc. AI tidak tahu posisinya di cerita.</span>
             <AssignChapter chapterId={id} options={subArcOptions} />
           </div>
         )}
+        {memoryGaps.length > 0 && (
+          <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-300">
+            Chapter sebelumnya belum punya memori: {memoryGaps.join(", ")}. AI bisa lupa apa yang terjadi di sana.
+            Buka chapter itu, lalu tekan &quot;Buat memori&quot; di tab Final.
+          </p>
+        )}
         <p className="text-xs text-zinc-500">Status: {STEP_LABEL[step]}</p>
+
+        {!autopilotRunning && nextTab !== null && nextTab !== tab && tab !== "final" && (
+          // Di HP menempel di bawah layar (dekat jempol); di layar lebar jadi baris biasa.
+          <div className="fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-zinc-800 bg-zinc-950/95 px-4 py-2.5 backdrop-blur sm:static sm:rounded-lg sm:border sm:bg-zinc-900/40 sm:px-3 sm:py-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-zinc-400">
+              Berikutnya: <span className="text-zinc-200">{TABS.find((t) => t.key === nextTab)?.label}</span>
+            </span>
+            {autopilotAvailable && (tab === "plan" || tab === "forge" || tab === "review" || tab === "revise") && (
+              <button
+                onClick={runAutopilot}
+                className="flex min-h-10 items-center gap-1.5 rounded-md border border-violet-800 px-3 text-xs text-violet-200 hover:bg-violet-950/60 sm:min-h-8"
+              >
+                <Rocket size={13} /> Autopilot
+              </button>
+            )}
+            <button
+              onClick={() => void goTo(nextTab)}
+              className="flex min-h-10 items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 text-xs font-medium text-white hover:bg-emerald-600 sm:min-h-8"
+            >
+              Buka <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
 
         {(autopilotAvailable && (tab === "plan" || tab === "forge" || tab === "review" || tab === "revise")) ||
         autopilotRunning ? (
@@ -420,6 +497,9 @@ export default function ChapterWorkspace({
         )}
 
         {/* Tombol hapus di bawah halaman, jauh dari tab dan status simpan, supaya tidak tersentuh di HP. */}
+        {locked ? (
+          <p className="border-t border-zinc-900 pt-6 text-xs text-zinc-600">Chapter final tidak bisa dihapus. Buka lagi dulu bila memang ingin menghapusnya.</p>
+        ) : (
         <div className="border-t border-zinc-900 pt-6">
           <button
             onClick={onDelete}
@@ -429,6 +509,7 @@ export default function ChapterWorkspace({
             <Trash2 size={14} /> Hapus chapter ini
           </button>
         </div>
+        )}
       </div>
     </main>
   );

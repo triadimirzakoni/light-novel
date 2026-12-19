@@ -27,8 +27,10 @@ export type StoryContext = {
   lockedRevealItems?: { id: string; order: number; text: string }[];
   /** Ringkasan chapter final sebelumnya (paling lama dulu). */
   storySoFar: { title: string; summary: string }[];
-  /** Fakta kontinuitas dari chapter final terakhir. */
+  /** Fakta kontinuitas dari memori terakhir + fakta jangka panjang beberapa memori sebelumnya. */
   continuity: string[];
+  /** Judul chapter final terbaru yang belum punya memori (untuk peringatan di UI). */
+  memoryGaps?: string[];
 };
 
 function characterBlock(c: StoryContext["characters"][number]): string {

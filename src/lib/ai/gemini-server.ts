@@ -12,7 +12,7 @@ import {
   SUGGEST_SYSTEM_PROMPT,
   TARGETED_REVISION_SYSTEM_PROMPT,
 } from "./prompts";
-import { renderLoreContext } from "./lore";
+import { renderLoreContext, type StoryContext } from "./lore";
 import type { ScenePosition } from "@/lib/story/forgeSource";
 import {
   buildArcPlanContext,
@@ -104,16 +104,27 @@ function resilientModel(params: ModelParams) {
 // Mengubah async generator teks menjadi ReadableStream untuk Response.
 function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
   const encoder = new TextEncoder();
+  // Bila penulis menutup tab / membatalkan, browser memutus stream: hentikan juga Gemini
+  // (keluar dari for-await menutup iterator Gemini) supaya token tidak terbuang.
+  let cancelled = false;
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        for await (const text of gen()) controller.enqueue(encoder.encode(text));
+        for await (const text of gen()) {
+          if (cancelled) break;
+          controller.enqueue(encoder.encode(text));
+        }
       } catch (error) {
-        console.error(errorMessage, error);
-        controller.enqueue(encoder.encode(`\n\n[ERROR: ${errorMessage}]`));
+        if (!cancelled) {
+          console.error(errorMessage, error);
+          controller.enqueue(encoder.encode(`\n\n[ERROR: ${errorMessage}]`));
+        }
       } finally {
-        controller.close();
+        if (!cancelled) controller.close();
       }
+    },
+    cancel() {
+      cancelled = true;
     },
   });
 }
@@ -130,8 +141,16 @@ const BEAT_HEADERS: Record<BeatInputKey, string> = {
 
 /** Blok posisi adegan: Forge tahu ini adegan ke berapa tanpa menulis adegan berikutnya. */
 function positionBlock(position?: ScenePosition): string {
-  if (!position || position.total < 2) return "";
-  const lines = [`[SCENE POSITION]: This is scene ${position.index} of ${position.total} in this chapter. Write ONLY this scene.`];
+  if (!position) return "";
+  const lines: string[] = [];
+  if (position.total >= 2) {
+    lines.push(`[SCENE POSITION]: This is scene ${position.index} of ${position.total} in this chapter. Write ONLY this scene.`);
+  }
+  if (position.index === 1) {
+    lines.push(
+      "This scene OPENS the chapter: start inside an action, a sound or a physical sensation within the first two sentences. No weather report, no recap of the previous chapter, no scene-setting paragraph first.",
+    );
+  }
   if (position.upcoming.length) {
     lines.push(
       "[LATER SCENES IN THIS CHAPTER — for pacing only. Do NOT write, start, foreshadow or hint at any of these events. Stop where this scene ends]:",
@@ -140,10 +159,17 @@ function positionBlock(position?: ScenePosition): string {
     );
   } else {
     lines.push(
-      "This is the FINAL scene of the chapter: end on a concrete moment or hook (an action, a sound, a line of dialogue), never on a summary or a reflective line.",
+      "This is the FINAL scene of the chapter: end on an unanswered question or a concrete threat the reader must turn the page for (an action, a sound, a line of dialogue). Never end on a summary, a reflection or a moment of safety.",
     );
   }
   return lines.join("\n") + "\n\n---\n\n";
+}
+
+/** Baris "POV: <nama>" di awal adegan (dari usulan AI atau ditulis penulis) jadi aturan POV eksplisit. */
+export function povBlock(draft: string): string {
+  const name = draft.match(/^\s*POV:\s*([^.\n]{1,60})/i)?.[1]?.trim();
+  if (!name) return "";
+  return `[POV CHARACTER OF THIS SCENE]: ${name}. Write in close third person through ${name} only. The narrator knows only what ${name} has seen, heard or been told; everyone else is shown from the outside.\n\n`;
 }
 
 export function streamProse(
@@ -167,7 +193,7 @@ export function streamProse(
     // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang.
     // Adegan pertama sebuah chapter menyambung dari akhir chapter sebelumnya.
     const context = previousProse.trim() || (chapterId ? await getPreviousChapterTail(chapterId) : "");
-    const beat = `${positionBlock(position)}${BEAT_HEADERS[input]}:\n${draft}`;
+    const beat = `${positionBlock(position)}${povBlock(draft)}${BEAT_HEADERS[input]}:\n${draft}`;
     const finalPrompt = context.trim()
       ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${beat}`
       : beat;
@@ -191,7 +217,7 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
       generationConfig: { temperature: notes.length ? 0.4 : 0.6, topP: 0.9 },
     });
     const prompt = notes.length
-      ? `[EDITOR NOTES TO APPLY — apply ONLY these notes. Keep every other sentence as close to the original as possible; do not restyle untouched paragraphs]:\n${notes
+      ? `[EDITOR NOTES TO APPLY — apply ONLY these notes. Copy every paragraph that no note points to EXACTLY as it is, word for word. In the paragraphs you do change, keep the author's sentence rhythm, word choice and voice; change only what the note asks]:\n${notes
           .map((n, i) => `${i + 1}. ${n}`)
           .join("\n")}\n\n[PROSE TO REVISE]:\n${proseToRevise}`
       : `[PROSE TO REVISE AND POLISH]:\n${proseToRevise}`;
@@ -216,7 +242,7 @@ export function streamCommentRevision(proseToRevise: string, chapterId: string, 
       systemInstruction: COMMENT_REVISION_SYSTEM_PROMPT + "\n\n" + (await buildLoreContext("revision", chapterId)),
       generationConfig: { temperature: 0.3, topP: 0.9 },
     });
-    const previous = await getPreviousChapters(chapterId, 6, 30_000);
+    const previous = await getPreviousChapters(chapterId, 3, 15_000);
     const prompt = [
       previous.length
         ? `[PREVIOUS CHAPTERS — everything the reader has read so far, oldest first]:\n\n${previous
@@ -238,7 +264,7 @@ function normalizeNotes(raw: unknown): ReviewNote[] {
       : Array.isArray(raw)
         ? raw
         : [];
-  return list.slice(0, 20).flatMap((n): ReviewNote[] => {
+  return list.slice(0, 12).flatMap((n): ReviewNote[] => {
     if (!n || typeof n !== "object") return [];
     const o = n as Record<string, unknown>;
     if (typeof o.issue !== "string" || !o.issue.trim()) return [];
@@ -287,12 +313,12 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string): P
       },
     },
   });
-  const previous = chapterId ? await getPreviousChapters(chapterId, 2, 2500) : [];
+  const previous = chapterId ? await getPreviousChapters(chapterId, 2, 8000) : [];
   const prevBlock = previous.length
     ? `[PREVIOUS CHAPTERS — for POV knowledge boundary]:\n\n${previous
         .map((c) => `### ${c.title}\n${c.text}`)
         .join("\n\n")
-        .slice(-5000)}\n\n`
+        .slice(-16_000)}\n\n`
     : "";
   const numbered = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
   return normalizeNotes(await model.generateJson(`${prevBlock}CHAPTER TO REVIEW:\n${numbered}`));
@@ -306,11 +332,16 @@ function parseJson(text: string): unknown {
 export async function generateMemory(
   args: { prose: string; previousFacts: string[]; authorNotes: string[] },
   chapterId?: string,
+  ctx?: StoryContext,
 ): Promise<MemoryDTO> {
   if (isFakeAI()) return fakeMemory(args.prose, args.authorNotes);
   const model = resilientModel({
     model: "gemini-3.5-flash",
-    systemInstruction: MEMORY_SYSTEM_PROMPT + "\n\nLORE CONTEXT:\n" + (await buildLoreContext("qc", chapterId)),
+    // Mode prose: memori dibaca Forge, jadi penulis memori tidak boleh melihat daftar rahasia terkunci.
+    systemInstruction:
+      MEMORY_SYSTEM_PROMPT +
+      "\n\nLORE CONTEXT:\n" +
+      (ctx ? renderLoreContext(ctx, "prose") : await buildLoreContext("prose", chapterId)),
     generationConfig: {
       temperature: 0.2,
       responseMimeType: "application/json",

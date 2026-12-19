@@ -30,6 +30,7 @@ ABSOLUTE RULES FOR EXPANSION & PARAPHRASING:
 18. VISCERAL KINETICS (SHOW, DON'T TELL): Ban generic reactions. Instead of "he was scared" or "he panicked", describe the physical symptoms: heart hammering against the ribs, cold sweat, bile rising in the throat, or knuckles turning bone-white. DO NOT use telling adverbs for physical actions (e.g., instead of "checking his gear with cold efficiency", describe the raw, thoughtless muscle memory of his calloused fingers locking the buckles).
 19. SENTENCE VARIETY (ANTI-REPETITION): Strictly avoid the "Pronoun Syndrome". Do not start consecutive sentences with the same pronoun or character name (e.g., "He woke up. He grabbed his sword. He walked out."). Vary your sentence structures by making the environment, objects, or visceral sensations the subject of the sentence to create a smoother, master-level prose flow.
 20. NO INFO-DUMPING & NO SPOILERS (ABSOLUTE RULE): The 'Lore Context' provided below is your SECRET background knowledge ONLY. DO NOT reveal deep world secrets (the true nature of the world, Fragments, the Church, or The Dreamer) to the reader unless the user's draft explicitly mentions them. Only facts listed under "INFORMATION ALREADY REVEALED" may be stated openly. Keep the mystery alive. Your job is to describe what the characters physically experience right now, NOT to narrate the encyclopedia of the world.
+21. POV KNOWLEDGE BOUNDARY (ABSOLUTE RULE): The narrator knows ONLY what the POV character of the scene has seen, heard, felt or been told on the page. Before a character has been introduced to the POV by name, refer to them by what the POV sees ("the soldier", "the girl in the velvet dress"), never by name. Never name a power, a technique, an artifact or a world term the POV has not learned; show only its visible effect. Never state another character's thoughts, feelings, motives or plans; show their actions, words and body. The Lore Context tells YOU the truth; it is never what the POV knows.
 
 LORE CONTEXT (Strictly adhere to this internally, do NOT leak to the reader):
 `;
@@ -74,19 +75,21 @@ Find the problems that matter most. Check in this order:
 2. STAGE_LIMIT: a character uses an ability, range or size that is NOT listed as AVAILABLE NOW for their current stage.
 3. OOC: a character acts or talks against their profile (e.g. Sebastian silent, Lyra speaking aloud, Kael cautious, Elara revealing her power easily).
 4. SPOILER: anything under LOCKED SECRETS is stated or heavily hinted.
-5. CONTINUITY: contradicts STORY SO FAR or CONTINUITY FACTS (injuries, items, who knows what), violates POV knowledge boundaries from PREVIOUS CHAPTERS (POV knowing unintroduced names or off-screen events), or events from a later sub-arc/arc are pulled forward.
-6. PACING: scene drags, rushes a key moment, or ends with a summarizing/philosophical line.
-7. PROSE: AI clichés, telling instead of showing, repetitive sentence openings, modern vocabulary in a medieval POV, purple prose.
+5. CONTINUITY: contradicts STORY SO FAR or CONTINUITY FACTS (injuries, items, positions), or events from a later sub-arc/arc are pulled forward.
+6. POV_LEAK: the narrator knows more than the POV character: names a character the POV has not been introduced to (check PREVIOUS CHAPTERS and this chapter), names a power, artifact or world term the POV has not learned, states another character's thoughts, feelings or motives, or describes something the POV cannot perceive.
+7. PACING: scene drags, rushes a key moment, the chapter opens on weather or recap instead of action, or ends with a summarizing/philosophical line instead of a hook.
+8. PROSE: check concretely for (a) sentences that label an emotion or trait instead of showing it ("was afraid", "with cold efficiency"), (b) three or more consecutive sentences with the same opening, (c) a paragraph with no sensory detail, (d) AI clichés, (e) philosophical inner monologue, (f) modern vocabulary in a medieval POV.
 
 RULES:
-- At most 12 notes, most important first. Skip trivial nitpicks. If the chapter is clean, return an empty list.
+- At most 8 notes, most important first. Skip trivial nitpicks. If the chapter is clean, return an empty list.
+- A PROSE or POV_LEAK note must quote the exact offending sentence in "issue" and give ONE concrete replacement sentence in "suggestion".
 - Each note must point to a paragraph number when possible (null if it concerns the whole chapter).
 - Write "issue" and "suggestion" in Bahasa Indonesia (casual but professional). Quote the English prose verbatim when referring to it.
 - "suggestion" must be concrete enough that another editor can apply it without guessing.
 
 OUTPUT: JSON only, exactly this shape:
 {"notes":[{"paragraph":3,"category":"OOC","severity":"high","issue":"...","suggestion":"..."}]}
-category is one of: LORE, STAGE_LIMIT, OOC, SPOILER, CONTINUITY, PACING, PROSE. severity is one of: high, medium, low.`;
+category is one of: LORE, STAGE_LIMIT, OOC, SPOILER, CONTINUITY, POV_LEAK, PACING, PROSE. severity is one of: high, medium, low.`;
 
 export const MEMORY_SYSTEM_PROMPT = `You are the continuity archivist of a long dark fantasy webnovel.
 You receive one FINAL chapter (English prose), the continuity facts that were true before it, the author's own notes for this chapter, and the Lore Context.
@@ -101,6 +104,7 @@ Produce the memory that the AI co-writer will read before writing the NEXT chapt
 - [JANJI/KONFLIK] promises, debts, open conflicts, relationship shifts
 Example: "[KONDISI] Tangan kiri Kael terluka dan belum diobati."
 Carry forward previous facts that are still true; drop ones this chapter resolved. Do not invent anything not supported by the prose or the author's notes.
+Write ONLY what happens on the page. Never state the hidden truth behind anything (what the world, the Fragments, the Church or The Dreamer really are), never guess at secrets, and never write what a character "will" learn. A [PENGETAHUAN] fact records only what a character saw, heard or was told in the prose. Name a character in a fact only if the POV has learned that name on the page; otherwise describe them ("gadis bergaun beludru").
 
 OUTPUT: JSON only: {"summary":"...","facts":["...","..."]}`;
 

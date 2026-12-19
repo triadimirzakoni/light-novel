@@ -96,20 +96,22 @@ export function PlanStep({
                 b.forged && <span className="text-[10px] text-sky-400">sudah di-forge</span>
               )}
               {!locked && (
-                <div className="ml-auto flex gap-1 text-zinc-500">
-                  <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-1 hover:bg-zinc-800 disabled:opacity-30" aria-label="Naik">
-                    <ArrowUp size={14} />
+                <div className="ml-auto flex items-center gap-1 text-zinc-500">
+                  <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-2 hover:bg-zinc-800 disabled:opacity-30 sm:p-1" aria-label="Naik">
+                    <ArrowUp size={16} />
                   </button>
                   <button
                     onClick={() => move(i, 1)}
                     disabled={i === beats.length - 1}
-                    className="rounded p-1 hover:bg-zinc-800 disabled:opacity-30"
+                    className="rounded p-2 hover:bg-zinc-800 disabled:opacity-30 sm:p-1"
                     aria-label="Turun"
                   >
-                    <ArrowDown size={14} />
+                    <ArrowDown size={16} />
                   </button>
-                  <button onClick={() => remove(i)} className="rounded p-1 hover:bg-red-950 hover:text-red-400" aria-label="Hapus">
-                    <Trash2 size={14} />
+                  {/* Hapus diberi jarak dari Naik/Turun supaya tidak salah ketuk di HP. */}
+                  <span className="mx-1 h-5 w-px bg-zinc-800" aria-hidden />
+                  <button onClick={() => remove(i)} className="rounded p-2 hover:bg-red-950 hover:text-red-400 sm:p-1" aria-label="Hapus">
+                    <Trash2 size={16} />
                   </button>
                 </div>
               )}

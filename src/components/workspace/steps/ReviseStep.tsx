@@ -62,7 +62,7 @@ export function ReviseStep({
       setError("Revisi gagal. Teks chapter tidak diubah.");
       return;
     }
-    const check = validateRevisionStream(out, prose);
+    const check = validateRevisionStream(out, prose, notes.length);
     if (!check.ok) {
       setError(check.error);
       return;

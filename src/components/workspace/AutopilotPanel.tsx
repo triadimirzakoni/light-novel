@@ -6,7 +6,7 @@ import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
 import { requestReview, streamBeat, streamRevision } from "@/lib/ai/api-client";
 import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStream } from "@/lib/text";
-import type { BeatDTO, ChapterStepKey, ReviewState } from "@/lib/story/types";
+import { AUTO_REVISE_CATEGORIES, type BeatDTO, type ChapterStepKey, type ReviewState } from "@/lib/story/types";
 import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
 import { buildRevisionNotes } from "./steps/ReviseStep";
 
@@ -15,7 +15,7 @@ export type AutopilotHandle = { run: () => void };
 type LogLine = { text: string; state: "running" | "done" | "error" | "info" };
 type StageState = "idle" | "running" | "done" | "skipped" | "error";
 
-const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY"]);
+const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY", "POV_LEAK"]);
 
 function StagePill({ label, state }: { label: string; state: StageState }) {
   const cls =
@@ -202,8 +202,13 @@ export function AutopilotPanel({
       const heavyNotes = reviewed.notes.filter((n) => n.severity === "high" && HEAVY_CATEGORIES.has(n.category));
       const highCount = reviewed.notes.filter((n) => n.severity === "high").length;
       const hasHeavy = heavyNotes.length > 0 || highCount >= 3;
-      const hasImportant = reviewed.notes.some((n) => n.severity === "high" || n.severity === "medium");
-      const notes = buildRevisionNotes(reviewed);
+      // Autopilot hanya merevisi masalah cerita (lore, kontinuitas, POV, karakter).
+      // Catatan gaya (PACING/PROSE) tetap tercentang untuk penulis, tidak diterapkan otomatis.
+      const autoNotes = reviewed.notes.filter((n) => n.selected && AUTO_REVISE_CATEGORIES.includes(n.category));
+      const styleCount = reviewed.notes.filter((n) => n.selected && !AUTO_REVISE_CATEGORIES.includes(n.category)).length;
+      const hasImportant = autoNotes.some((n) => n.severity === "high" || n.severity === "medium");
+      const notes = buildRevisionNotes({ ...reviewed, notes: autoNotes });
+      if (styleCount) push(`${styleCount} catatan gaya bahasa/pacing disisakan untuk kamu putuskan sendiri.`, "info");
 
       const warnings: string[] = [];
       if (hasHeavy) {
@@ -214,7 +219,7 @@ export function AutopilotPanel({
 
       if (!hasImportant || !notes.length) {
         setReviseState("skipped");
-        push("Tidak ada catatan penting atau sedang, Revisi AI dilewati.", "info");
+        push("Tidak ada masalah cerita yang perlu direvisi otomatis, Revisi AI dilewati.", "info");
       } else {
         if (stopRef.current) return push("Dihentikan oleh penulis.", "info");
         setReviseState("running");
@@ -223,7 +228,7 @@ export function AutopilotPanel({
         const ok = await streamRevision({ prose: targetProse, chapterId, notes }, (c) => {
           out += c;
         });
-        const check = ok ? validateRevisionStream(out, targetProse) : null;
+        const check = ok ? validateRevisionStream(out, targetProse, notes.length) : null;
         if (!ok || !check || !check.ok) {
           setReviseState("error");
           setHasError(true);

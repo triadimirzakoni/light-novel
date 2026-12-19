@@ -10,13 +10,14 @@ import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStre
 import { AUTO_REVISE_CATEGORIES, type BeatDTO, type ChapterStepKey, type ReviewState } from "@/lib/story/types";
 import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
 import { buildRevisionNotes } from "./steps/ReviseStep";
+import { withLanguageNotes } from "@/lib/story/checks";
 
 export type AutopilotHandle = { run: () => void };
 
 type LogLine = { text: string; state: "running" | "done" | "error" | "info" };
 type StageState = "idle" | "running" | "done" | "skipped" | "error";
 
-const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY", "POV_LEAK"]);
+const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY", "POV_LEAK", "LANGUAGE"]);
 
 /** Penanda run yang sedang berjalan. Bila halaman tertutup di tengah jalan, penanda ini tertinggal. */
 const runKey = (chapterId: string) => `autopilot-run:${chapterId}`;
@@ -264,7 +265,7 @@ export function AutopilotPanel({
           return settle("error", res.error ?? "Review AI gagal. Autopilot berhenti.");
         }
         reviewed = {
-          notes: res.notes.map((n) => ({
+          notes: withLanguageNotes(res.notes, paragraphs).map((n) => ({
             ...n,
             quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
           })),
@@ -272,7 +273,7 @@ export function AutopilotPanel({
         };
         await onReviewed(reviewed);
         setReviewState("done");
-        settle("done", `Review AI: ${res.notes.length} catatan ditemukan`);
+        settle("done", `Review AI: ${reviewed.notes.length} catatan ditemukan`);
       }
 
       // 3. Cek temuan berat & jalankan maksimal 1x Revisi AI (Pilihan B).
@@ -291,7 +292,7 @@ export function AutopilotPanel({
       const warnings: string[] = [];
       if (hasHeavy) {
         warnings.push(
-          `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas/Bocor POV)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
+          `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas/Bocor POV/Bahasa)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
         );
       }
 

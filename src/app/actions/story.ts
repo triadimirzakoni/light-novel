@@ -15,7 +15,8 @@ import type {
 } from "@/lib/story/types";
 import { getStoryContext } from "@/lib/story/context";
 import { detectFinalChanges, generateMemory } from "@/lib/ai/gemini-server";
-import { countWords, htmlToText } from "@/lib/text";
+import { countWords, htmlToParagraphs, htmlToText } from "@/lib/text";
+import { languageProblem } from "@/lib/story/checks";
 import { id, text } from "@/lib/story/validate";
 
 const STEPS: ChapterStepKey[] = ["PLAN", "DRAFT", "FORGED", "AI_REVIEWED", "AI_REVISED", "AUTHOR_REVIEW", "FINAL"];
@@ -264,6 +265,9 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
   if (chapter.step === "FINAL") return { memory: null, memoryError: null };
   if (!chapter.subArcId) throw new Error("Tempatkan chapter ini ke sebuah sub-arc dulu sebelum difinalkan.");
   const proseContent = chapter.proseContent;
+  // Gerbang keras: novel terbit dalam bahasa Inggris.
+  const language = languageProblem(chapter.title, htmlToParagraphs(proseContent));
+  if (language) throw new Error(language);
 
   // Tahap tokoh hanya boleh naik dibanding tahapnya sebelum chapter ini.
   const before = await getStoryContext(chapterId);

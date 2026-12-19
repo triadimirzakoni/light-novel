@@ -179,7 +179,7 @@ function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
 }
 
 const OUTLINE_HEADER =
-  "[NEW BEAT — OUTLINE ONLY. The author gave a rough outline. Build a complete scene from it: blocking, dialogue in each character's voice, sensory detail. Do NOT add major events beyond the outline]";
+  "[NEW BEAT — OUTLINE ONLY. The author gave a rough outline, usually in Indonesian. Build a complete scene from it: blocking, dialogue in each character's voice, sensory detail. Write everything in English: translate any Indonesian dialogue or phrase from the outline, never copy it. Do NOT add major events beyond the outline]";
 
 const BEAT_HEADERS: Record<BeatInputKey, string> = {
   DETAIL:
@@ -360,6 +360,7 @@ const CATEGORY_PRIORITY: ReviewNote["category"][] = [
   "STAGE_LIMIT",
   "CONTINUITY",
   "POV_LEAK",
+  "LANGUAGE",
   "OOC",
   "PACING",
   "PROSE",
@@ -503,10 +504,11 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
               type: SchemaType.OBJECT,
               properties: {
                 title: { type: SchemaType.STRING },
+                chapterTitle: { type: SchemaType.STRING },
                 pitch: { type: SchemaType.STRING },
                 beats: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
               },
-              required: ["title", "pitch", "beats"],
+              required: ["title", "chapterTitle", "pitch", "beats"],
             },
           },
         },
@@ -535,7 +537,8 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
       ? r.beats.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
       : [];
     if (!beats.length) return [];
-    return [{ title: String(r.title ?? "Usulan"), pitch: String(r.pitch ?? ""), beats }];
+    const chapterTitle = typeof r.chapterTitle === "string" ? r.chapterTitle.replace(/^Chapter\s+\d+\s*:?\s*/i, "").trim().slice(0, 80) : "";
+    return [{ title: String(r.title ?? "Usulan"), chapterTitle: chapterTitle || undefined, pitch: String(r.pitch ?? ""), beats }];
   });
 }
 

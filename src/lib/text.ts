@@ -1,4 +1,5 @@
 // src/lib/text.ts
+import { languageProblem } from "@/lib/story/checks";
 // Utilitas teks prosa: konversi keluaran AI ke HTML yang aman, dan sebaliknya.
 
 const ALLOWED_TAGS = new Set(["p", "em", "strong", "br", "h1", "h2", "h3", "h4", "blockquote", "ul", "ol", "li", "hr", "code", "pre", "i", "b"]);
@@ -155,5 +156,8 @@ export function publishProblems(text: string): string[] {
   if (text.includes("[[CHANGES]]") || text.includes("[ERROR:")) problems.push("Ada penanda AI ([[CHANGES]] atau [ERROR]) di teks.");
   if (/<\/?[a-z][^>]*>/i.test(text)) problems.push("Ada sisa tag HTML di teks.");
   if (/\[(SCENE|POV|NEW BEAT|LATER SCENES)/i.test(text)) problems.push("Ada instruksi AI yang ikut tertulis.");
+  const [title, ...body] = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const language = languageProblem(title ?? "", body);
+  if (language) problems.push(language.replace(/ Terjemahkan.*$/, ""));
   return problems;
 }

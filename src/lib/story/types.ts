@@ -14,6 +14,7 @@ export type ReviewCategory =
   | "SPOILER"
   | "CONTINUITY"
   | "POV_LEAK"
+  | "LANGUAGE"
   | "PACING"
   | "PROSE";
 export type ReviewSeverity = "high" | "medium" | "low";
@@ -73,13 +74,20 @@ export const REVIEW_CATEGORIES: ReviewCategory[] = [
   "SPOILER",
   "CONTINUITY",
   "POV_LEAK",
+  "LANGUAGE",
   "PACING",
   "PROSE",
 ];
 /** Kategori yang boleh direvisi otomatis oleh Autopilot. PACING/PROSE (gaya) diserahkan ke penulis. */
-export const AUTO_REVISE_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC", "SPOILER", "CONTINUITY", "POV_LEAK"];
+export const AUTO_REVISE_CATEGORIES: ReviewCategory[] = ["LORE", "STAGE_LIMIT", "OOC", "SPOILER", "CONTINUITY", "POV_LEAK", "LANGUAGE"];
 
-export type SuggestionOption = { title: string; pitch: string; beats: string[] };
+export type SuggestionOption = {
+  title: string;
+  /** Judul chapter berbahasa Inggris (novelnya berbahasa Inggris); title = judul usulan untuk penulis. */
+  chapterTitle?: string;
+  pitch: string;
+  beats: string[];
+};
 
 export type MemoryDTO = { summary: string; facts: string[] };
 

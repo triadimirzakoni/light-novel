@@ -330,10 +330,13 @@ export default function ChapterWorkspace({
     }));
     const kept = beats.filter((b) => b.content.trim() || b.forged);
     onBeatsChange([...kept, ...suggested]);
-    // Judul bawaan ("Chapter 12") diganti judul usulan; judul buatan penulis tidak disentuh.
-    if (/^Chapter \d+$/.test(title.trim()) && option.title.trim()) {
-      setTitle(option.title.trim());
-      void renameChapter(id, option.title.trim());
+    // Judul bawaan ("Chapter 12") jadi "Chapter 12: <judul Inggris usulan>"; judul buatan penulis tidak disentuh.
+    // Judul usulan berbahasa Indonesia tidak pernah dipakai sebagai judul chapter (novelnya berbahasa Inggris).
+    const numbered = /^Chapter (\d+)$/.exec(title.trim());
+    if (numbered && option.chapterTitle?.trim()) {
+      const next = `Chapter ${numbered[1]}: ${option.chapterTitle.trim()}`;
+      setTitle(next);
+      void renameChapter(id, next);
     }
   };
 
@@ -568,6 +571,7 @@ export default function ChapterWorkspace({
         {tab === "final" && (
           <FinalStep
             chapterId={id}
+            title={title}
             prose={prose}
             locked={locked}
             assigned={Boolean(chapter.subArc)}

@@ -59,6 +59,7 @@ export function fakeMemory(prose: string, authorNotes: string[]): MemoryDTO {
 export function fakeSuggestions(guidance: string): SuggestionOption[] {
   return [1, 2, 3].map((n) => ({
     title: `[FAKE AI] Usulan ${n}`,
+    chapterTitle: `Fake Title ${n}`,
     pitch: guidance ? `Mengikuti arahan: ${guidance}` : "Usulan tiruan untuk pengujian.",
     beats: [`Adegan ${n}a: Julian mengamati kabut`, `Adegan ${n}b: Sebastian menyindir Kael`],
   }));

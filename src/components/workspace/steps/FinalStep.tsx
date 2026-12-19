@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, Loader2, Lock, RefreshCw, Sparkles, Unlock } from "lucide-react";
 import { regenerateMemory, suggestFinalChanges, updateMemory } from "@/app/actions/story";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
 import type { FinalOptions, FinalSuggestion, StateChangeDTO } from "@/lib/story/types";
-import { htmlToText } from "@/lib/text";
+import { htmlToParagraphs, htmlToText } from "@/lib/text";
+import { languageProblem } from "@/lib/story/checks";
 
 /** Hasil "Isi otomatis" terakhir, disimpan di halaman supaya bolak-balik tab tidak memanggil AI lagi. */
 export type FinalDetection = { prose: string; suggestion: FinalSuggestion };
@@ -14,6 +15,7 @@ import { ProseView } from "../ProseEditor";
 
 export function FinalStep({
   chapterId,
+  title,
   prose,
   locked,
   assigned,
@@ -27,6 +29,7 @@ export function FinalStep({
   onReopen,
 }: {
   chapterId: string;
+  title: string;
   prose: string;
   locked: boolean;
   assigned: boolean;
@@ -53,6 +56,8 @@ export function FinalStep({
   const [error, setError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [reasons, setReasons] = useState<string[] | null>(cached?.reasons ?? null);
+  // Gerbang keras: chapter dengan teks non-Inggris tidak bisa difinalkan.
+  const language = useMemo(() => languageProblem(title, htmlToParagraphs(prose)), [title, prose]);
 
   const autofill = async () => {
     setDetecting(true);
@@ -295,10 +300,16 @@ export function FinalStep({
       </section>
 
       {error && <p className="text-sm text-red-400">{error}</p>}
+      {language && (
+        <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-900/70 bg-red-950/30 p-3 text-sm text-red-200">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" />
+          {language}
+        </p>
+      )}
       <div className="flex justify-end">
         <button
           onClick={() => act(() => onFinalize(changes()))}
-          disabled={busy || !assigned || !prose.trim()}
+          disabled={busy || !assigned || !prose.trim() || Boolean(language)}
           className="flex items-center gap-2 rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-40"
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Lock size={14} />} Finalkan chapter

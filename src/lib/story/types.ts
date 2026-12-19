@@ -30,9 +30,16 @@ export type ReviewNote = {
   quote?: string;
   /** Sudah diterapkan Revisi AI: tidak dikirim lagi kecuali penulis mencentangnya ulang. */
   applied?: boolean;
+  /** Catatan bocor nama: nama tokoh yang dimaksud (untuk tombol "Sudah dikenal"). */
+  name?: string;
 };
 
-export type ReviewState = { notes: ReviewNote[]; extra: string };
+export type ReviewState = {
+  notes: ReviewNote[];
+  extra: string;
+  /** Nama yang menurut penulis sudah dikenal tokoh POV di chapter ini (tidak ditandai bocor lagi). */
+  knownNames?: string[];
+};
 
 export type StateChangeDTO = {
   stages: { characterId: string; stage: StageKey }[];

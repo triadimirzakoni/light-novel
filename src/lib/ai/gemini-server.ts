@@ -1,5 +1,7 @@
 // src/lib/ai/gemini-server.ts
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
+import { spokenNames, splitPov, stripBracketNames } from "@/lib/story/names";
+export { splitPov };
 import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type ModelParams } from "@google/generative-ai";
 import {
   ARC_PLAN_SYSTEM_PROMPT,
@@ -22,6 +24,8 @@ import {
   getPreviousChapters,
   getPreviousChapterTail,
   getStoryContext,
+  getNameLedger,
+  type NameLedger,
 } from "@/lib/story/context";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
 import { htmlToText } from "@/lib/text";
@@ -218,22 +222,16 @@ function positionBlock(position?: ScenePosition): string {
   return lines.join("\n") + "\n\n---\n\n";
 }
 
-/** Baris "POV: <nama>" di awal adegan (dari usulan AI atau ditulis penulis) jadi aturan POV eksplisit. */
-const POV_LINE = /^\s*POV:[ \t]*([^\n]{1,80})\n?/i;
-
-/** Pisahkan baris "POV: <nama>" dari draf: nama jadi aturan POV, barisnya tidak ikut dikirim sebagai isi adegan. */
-export function splitPov(draft: string): { pov: string; draft: string } {
-  const m = draft.match(POV_LINE);
-  if (!m) return { pov: "", draft };
-  // "POV: Kael. Kael lari…" (satu baris): nama = sebelum titik pertama yang diikuti spasi.
-  // Gelar seperti "Dr. Voss" tidak dipotong: hanya dipisah bila sisa baris berupa kalimat (3+ kata).
-  const line = m[1].trim();
-  const cut = line.search(/\.\s/);
-  const after = cut > 0 ? line.slice(cut + 1).trim() : "";
-  const split = after.split(/\s+/).length >= 3;
-  const name = (split ? line.slice(0, cut) : line).replace(/\.$/, "").trim();
-  const rest = split ? after : "";
-  return { pov: name, draft: (rest ? rest + "\n" : "") + draft.slice(m[0].length) };
+/** Aturan nama untuk Forge/usulan: siapa yang sudah dikenal POV dan sebutan untuk yang belum. */
+function nameBlock(ledger: NameLedger, spokenInChapter: string[]): string {
+  const known = new Set([...ledger.known, ...spokenInChapter]);
+  const unknown = ledger.names.filter((n) => !known.has(n));
+  if (!unknown.length) return "";
+  return `[NAME LEDGER — ${ledger.pov}'s point of view. Names ${ledger.pov} already knows: ${
+    [...known].join(", ") || "none"
+  }. Names ${ledger.pov} does NOT know yet: ${unknown
+    .map((n) => (ledger.labels[n] ? `${n} (until then always "${ledger.labels[n]}")` : n))
+    .join(", ")}. Never write an unknown name in narration or thought. It becomes known only once it is spoken aloud in dialogue on the page (the beat may plan this as "PERKENALAN"). Use ONE fixed label per unknown character (the one given, or a short physical description you keep identical), then he/she/they; do not repeat the label more than about four times per scene.]\n\n`;
 }
 
 export function povBlock(pov: string): string {
@@ -278,9 +276,11 @@ export function streamProse(
     // Adegan berikutnya di chapter yang sama: adegan-adegan sebelumnya (6000 karakter terakhir).
     // Adegan pertama: akhir chapter sebelumnya, lebih panjang (8000) supaya luka dan posisi tokoh terbawa.
     const sameChapter = previousProse.trim();
-    const context = sameChapter || (chapterId ? await getPreviousChapterTail(chapterId) : "");
+    const context = sameChapter || (chapterId ? await getPreviousChapterTail(chapterId, 8000) : "");
     const scene = splitPov(draft);
-    const beat = `${positionBlock(position)}${povBlock(scene.pov)}${sameChapter ? continueBlock(sameChapter) : ""}${repeatBlock(repeated)}${BEAT_HEADERS[input]}:\n${scene.draft}`;
+    const ledger = chapterId ? await getNameLedger(chapterId).catch(() => null) : null;
+    const names = ledger ? nameBlock(ledger, sameChapter ? spokenNames(sameChapter, ledger.names) : []) : "";
+    const beat = `${positionBlock(position)}${povBlock(scene.pov)}${names}${sameChapter ? continueBlock(sameChapter) : ""}${repeatBlock(repeated)}${BEAT_HEADERS[input]}:\n${scene.draft}`;
     const finalPrompt = context.trim()
       ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(sameChapter ? -6000 : -8000)}\n\n---\n\n${beat}`
       : beat;
@@ -534,8 +534,9 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
       },
     },
   });
-  const previous = await getPreviousChapters(chapterId);
+  const [previous, ledger] = await Promise.all([getPreviousChapters(chapterId), getNameLedger(chapterId)]);
   const prompt = [
+    ledger ? nameBlock(ledger, []) : "",
     previous.length
       ? `[PREVIOUS CHAPTERS — full text, oldest first. The new chapter starts right after the last one ends]:\n\n${previous
           .map((c) => `### ${c.title}\n${c.text}`)
@@ -555,6 +556,8 @@ export async function suggestBeats(chapterId: string, guidance: string): Promise
       ? r.beats.filter((b): b is string => typeof b === "string" && b.trim().length > 0)
       : [];
     if (!beats.length) return [];
+    // "(Lyra)" di beat untuk tokoh yang belum dikenal POV membuat Forge membocorkan namanya.
+    if (ledger) beats.forEach((b, i) => (beats[i] = stripBracketNames(b, ledger.names.filter((n) => !ledger.known.includes(n)))));
     const chapterTitle = typeof r.chapterTitle === "string" ? r.chapterTitle.replace(/^Chapter\s+\d+\s*:?\s*/i, "").trim().slice(0, 80) : "";
     return [{ title: String(r.title ?? "Usulan"), chapterTitle: chapterTitle || undefined, pitch: String(r.pitch ?? ""), beats }];
   });

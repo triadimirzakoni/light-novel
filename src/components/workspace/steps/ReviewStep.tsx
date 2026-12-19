@@ -67,7 +67,7 @@ export function ReviewStep({
       ...n,
       quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
     }));
-    await onReviewed({ notes, extra: review?.extra ?? "" });
+    await onReviewed({ notes, extra: review?.extra ?? "", knownNames: review?.knownNames ?? [] });
   };
 
   const toggle = (i: number) =>
@@ -154,6 +154,24 @@ export function ReviewStep({
               </div>
               <p className="text-sm text-zinc-200">{n.issue}</p>
               {n.suggestion && <p className="text-sm text-emerald-300/90">→ {n.suggestion}</p>}
+              {n.name && review && !locked && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    // Tombol ada di dalam <label>: jangan ikut mencentang catatan.
+                    e.preventDefault();
+                    const name = n.name!;
+                    onReviewed({
+                      ...review,
+                      knownNames: [...new Set([...(review.knownNames ?? []), name])],
+                      notes: review.notes.filter((x) => x.name !== name),
+                    });
+                  }}
+                  className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 hover:border-emerald-700 hover:text-emerald-300"
+                >
+                  {n.name} sudah dikenal POV
+                </button>
+              )}
               {n.quote && (
                 <p className="line-clamp-3 border-l-2 border-zinc-700 pl-2 font-serif text-xs italic text-zinc-500">
                   {n.quote}

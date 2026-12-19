@@ -65,7 +65,16 @@ function CharacterCard({ character }: { character: CharacterDTO }) {
         </div>
         <label className="block">
           <span className={labelCls}>Profil (sifat, latar, cara bicara)</span>
-          <textarea value={form.profile} onChange={(e) => set({ profile: e.target.value })} className={areaCls} />
+          <textarea
+            value={form.profile}
+            onChange={(e) => set({ profile: e.target.value })}
+            placeholder={"…\nSebutan: the armored knight"}
+            className={areaCls}
+          />
+          <span className="mt-1 block text-xs text-zinc-500">
+            Tambahkan baris <code>Sebutan: …</code> (bahasa Inggris) untuk nama panggilan tetap sebelum tokoh POV tahu namanya.
+            Forge dan Review memakainya.
+          </span>
         </label>
         <label className="block">
           <span className={labelCls}>Resonance</span>

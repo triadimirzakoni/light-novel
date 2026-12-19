@@ -242,7 +242,8 @@ export async function saveReview(chapterIdInput: string, review: ReviewState, mo
   await requireAuth();
   const chapterId = id(chapterIdInput);
   await assertEditable(chapterId);
-  const content = text(JSON.stringify({ notes: review.notes, extra: text(review.extra, 10_000) }));
+  const knownNames = (review.knownNames ?? []).filter((n) => typeof n === "string").slice(0, 50).map((n) => text(n, 80));
+  const content = text(JSON.stringify({ notes: review.notes, extra: text(review.extra, 10_000), knownNames }));
   // Satu versi AI_REVIEWED terbaru per chapter sudah cukup: perbarui bila ada.
   const existing = await prisma.chapterVersion.findFirst({
     where: { chapterId, step: "AI_REVIEWED" },

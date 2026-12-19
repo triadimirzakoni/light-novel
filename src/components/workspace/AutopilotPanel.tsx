@@ -269,6 +269,7 @@ export function AutopilotPanel({
             quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
           })),
           extra: review?.extra ?? "",
+          knownNames: review?.knownNames ?? [],
         };
         await onReviewed(reviewed);
         setReviewState("done");

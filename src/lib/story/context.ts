@@ -7,6 +7,7 @@ import { renderLoreContext, type LoreMode, type StoryContext } from "@/lib/ai/lo
 import { NOVEL_SEED } from "./seed-data";
 import { STAGES, type StageKey } from "./stages";
 import { htmlToText } from "@/lib/text";
+import { firstName, parseLabel, spokenNames, splitPov } from "./names";
 
 const MAX_STORY_SO_FAR = 15;
 /** Jumlah chapter final terbaru yang diperiksa apakah memorinya hilang. */
@@ -313,4 +314,67 @@ async function previousChapterIds(chapterId: string, count: number): Promise<str
     .sort((a, b) => compareKeys(key(a), key(b)))
     .slice(-count)
     .map((c) => c.id);
+}
+
+export type NameLedger = {
+  /** Nama depan tokoh POV chapter ini. */
+  pov: string;
+  /** Nama depan semua tokoh di Lore selain POV. */
+  names: string[];
+  /** Nama yang sudah dikenal POV sebelum chapter ini dimulai. */
+  known: string[];
+  /** Sebutan tetap (baris "Sebutan:" di profil Lore) per nama, null bila belum diisi. */
+  labels: Record<string, string | null>;
+};
+
+/**
+ * Buku nama POV untuk satu chapter. null bila chapter memakai lebih dari satu POV (tiap adegan
+ * punya POV sendiri; pemeriksaan per paragraf tidak bisa tahu batas adegannya).
+ * Nama dianggap dikenal bila pernah diucapkan dalam dialog di chapter sebelumnya, atau ditandai
+ * "Sudah dikenal" oleh penulis di Review chapter ini atau sebelumnya.
+ */
+export async function getNameLedger(chapterId: string): Promise<NameLedger | null> {
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: { projectId: true, beats: { select: { content: true }, orderBy: { order: "asc" } } },
+  });
+  if (!chapter?.projectId) return null;
+  const characters = await prisma.character.findMany({
+    where: { projectId: chapter.projectId },
+    orderBy: { order: "asc" },
+    select: { name: true, profile: true },
+  });
+  if (!characters.length) return null;
+  const povs = new Set(chapter.beats.map((b) => firstName(splitPov(b.content).pov)).filter(Boolean));
+  if (povs.size > 1) return null;
+  // Tanpa baris POV: tokoh utama (urutan pertama di Lore).
+  const pov = [...povs][0] ?? firstName(characters[0].name);
+  const all = characters.map((c) => ({ name: firstName(c.name), label: parseLabel(c.profile) })).filter((c) => c.name);
+  const names = all.map((c) => c.name).filter((n) => n !== pov);
+
+  const ids = await previousChapterIds(chapterId, 500);
+  const rows = await prisma.chapter.findMany({
+    where: { id: { in: [...ids, chapterId] } },
+    select: {
+      id: true,
+      proseContent: true,
+      versions: { where: { step: "AI_REVIEWED" }, orderBy: { createdAt: "desc" }, take: 1, select: { content: true } },
+    },
+  });
+  const known = new Set<string>();
+  for (const r of rows) {
+    if (r.id !== chapterId) spokenNames(htmlToText(r.proseContent), names).forEach((n) => known.add(n));
+    try {
+      const raw = JSON.parse(r.versions[0]?.content ?? "{}") as { knownNames?: unknown };
+      if (Array.isArray(raw.knownNames)) raw.knownNames.forEach((n) => typeof n === "string" && known.add(n));
+    } catch {
+      // Versi review lama tanpa JSON: abaikan.
+    }
+  }
+  return {
+    pov,
+    names,
+    known: names.filter((n) => known.has(n)),
+    labels: Object.fromEntries(all.map((c) => [c.name, c.label])),
+  };
 }

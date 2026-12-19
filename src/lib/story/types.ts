@@ -27,6 +27,8 @@ export type ReviewNote = {
   selected: boolean;
   /** Kutipan awal paragraf yang dimaksud, diambil saat review dibuat. */
   quote?: string;
+  /** Sudah diterapkan Revisi AI: tidak dikirim lagi kecuali penulis mencentangnya ulang. */
+  applied?: boolean;
 };
 
 export type ReviewState = { notes: ReviewNote[]; extra: string };

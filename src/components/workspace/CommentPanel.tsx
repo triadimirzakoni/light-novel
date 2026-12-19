@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, MessageSquareText, Undo2 } from "lucide-react";
 import { streamRevision } from "@/lib/ai/api-client";
+import { streamErrorText } from "@/lib/ai/errors";
 import { validateRevisionStream } from "@/lib/text";
 
 const MARKER = "[[CHANGES]]";
@@ -56,7 +57,7 @@ export function CommentPanel({
     const { prose: revised, changes } = splitChanges(out);
     const check = validateRevisionStream(revised, prose);
     if (!ok) {
-      setError("Perbaikan gagal. Teks chapter tidak diubah.");
+      setError(`Perbaikan gagal: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Teks chapter tidak diubah.`);
       return;
     }
     if (!check.ok) {

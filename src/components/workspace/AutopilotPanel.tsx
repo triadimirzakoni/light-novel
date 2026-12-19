@@ -2,9 +2,10 @@
 // Autopilot: Forge adegan yang belum -> Review AI -> 1x Revisi AI (Pilihan B), lalu berhenti di Review Kamu.
 "use client";
 
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
 import { requestReview, streamBeat, streamRevision } from "@/lib/ai/api-client";
+import { streamErrorText } from "@/lib/ai/errors";
 import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStream } from "@/lib/text";
 import { AUTO_REVISE_CATEGORIES, type BeatDTO, type ChapterStepKey, type ReviewState } from "@/lib/story/types";
 import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
@@ -16,6 +17,32 @@ type LogLine = { text: string; state: "running" | "done" | "error" | "info" };
 type StageState = "idle" | "running" | "done" | "skipped" | "error";
 
 const HEAVY_CATEGORIES = new Set(["LORE", "SPOILER", "STAGE_LIMIT", "CONTINUITY", "POV_LEAK"]);
+
+/** Penanda run yang sedang berjalan. Bila halaman tertutup di tengah jalan, penanda ini tertinggal. */
+const runKey = (chapterId: string) => `autopilot-run:${chapterId}`;
+const noopSubscribe = () => () => {};
+function readMarker(chapterId: string): string | null {
+  try {
+    return localStorage.getItem(runKey(chapterId));
+  } catch {
+    return null;
+  }
+}
+function writeMarker(chapterId: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(runKey(chapterId));
+    else localStorage.setItem(runKey(chapterId), value);
+  } catch {
+    // localStorage diblokir: hanya pemberitahuan "terputus" yang tidak muncul.
+  }
+}
+
+const formatElapsed = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+type StageInfo = { label: string; typical: string; since: number };
 
 function StagePill({ label, state }: { label: string; state: StageState }) {
   const cls =
@@ -69,7 +96,7 @@ export function AutopilotPanel({
   /** Simpan snapshot FORGED sekali setelah semua adegan selesai. */
   onForgeFinished: (html: string) => Promise<void>;
   onReviewed: (review: ReviewState) => Promise<void>;
-  onRevised: (html: string) => Promise<void>;
+  onRevised: (html: string, appliedIssues: string[]) => Promise<void>;
   /** Pindah ke Review Kamu dengan peringatan opsional. */
   onDone: (warning?: string) => void;
 }) {
@@ -80,6 +107,52 @@ export function AutopilotPanel({
   const [reviewState, setReviewState] = useState<StageState>("idle");
   const [reviseState, setReviseState] = useState<StageState>("idle");
   const stopRef = useRef(false);
+  const [stage, setStage] = useState<StageInfo | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const wakeRef = useRef<WakeLockSentinel | null>(null);
+  const titleRef = useRef<string | null>(null);
+  const [markerVersion, setMarkerVersion] = useState(0);
+  const marker = useSyncExternalStore(
+    noopSubscribe,
+    () => (markerVersion >= 0 ? readMarker(chapterId) : null),
+    () => null,
+  );
+
+  // Jam per tahap: penulis tahu Autopilot masih bekerja dan berapa lama biasanya.
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+
+  // Layar HP tetap menyala selama Autopilot berjalan; diminta lagi bila tab kembali terlihat.
+  useEffect(() => {
+    if (!running) return;
+    const acquire = async () => {
+      if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+      try {
+        wakeRef.current = await navigator.wakeLock.request("screen");
+      } catch {
+        // Ditolak (mis. mode hemat baterai): Autopilot tetap jalan.
+      }
+    };
+    void acquire();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void acquire();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      void wakeRef.current?.release().catch(() => {});
+      wakeRef.current = null;
+    };
+  }, [running]);
+
+  const beginStage = (label: string, typical: string) => {
+    setStage({ label, typical, since: Date.now() });
+    setNow(Date.now());
+    if (titleRef.current !== null) document.title = `⏳ ${label} · ${titleRef.current}`;
+  };
 
   const nonEmptyBeats = beats.filter((b) => b.content.trim());
   const ready = nonEmptyBeats.length > 0 || Boolean(prose.trim());
@@ -98,6 +171,8 @@ export function AutopilotPanel({
 
   const run = async () => {
     stopRef.current = false;
+    titleRef.current = document.title;
+    writeMarker(chapterId, new Date().toISOString());
     setRunning(true);
     setHasError(false);
     onRunningChange(true);
@@ -122,6 +197,7 @@ export function AutopilotPanel({
         }
         setForgeProgress({ done: forgedDone, total: totalBeats, state: "running" });
         push(`Forge adegan ${i + 1}…`);
+        beginStage(`Forge adegan ${forgedDone + 1}/${totalBeats}`, "biasanya 30-60 detik per adegan");
         const previousProse = htmlToText(current.slice(0, i).map((b) => b.forged).join(""));
         let out = "";
         const position = scenePosition(current, i);
@@ -136,7 +212,7 @@ export function AutopilotPanel({
             "error",
             check && !check.ok
               ? `Adegan ${i + 1}: ${check.error}`
-              : `Adegan ${i + 1} gagal di-forge. Autopilot berhenti; coba lagi.`,
+              : `Adegan ${i + 1} gagal di-forge: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Autopilot berhenti.`,
           );
         }
         current = current.map((b, j) => (j === i ? { ...b, forged: check.html } : b));
@@ -175,6 +251,7 @@ export function AutopilotPanel({
       } else {
         setReviewState("running");
         push("Review AI…");
+        beginStage("Review AI", "biasanya 2-4 menit");
         let res = await requestReview(targetProse, chapterId);
         if (!res.notes) {
           settle("info", "Review AI gagal sementara, mencoba ulang 1x…");
@@ -225,6 +302,7 @@ export function AutopilotPanel({
         if (stopRef.current) return push("Dihentikan oleh penulis.", "info");
         setReviseState("running");
         push(`Revisi AI (1x putaran, ${notes.length} catatan)…`);
+        beginStage("Revisi AI", "biasanya 1-2 menit");
         let out = "";
         const ok = await streamRevision({ prose: targetProse, chapterId, notes }, (c) => {
           out += c;
@@ -235,10 +313,12 @@ export function AutopilotPanel({
           setHasError(true);
           return settle(
             "error",
-            check && !check.ok ? check.error : "Revisi gagal. Hasil forge dan review tetap tersimpan.",
+            check && !check.ok
+              ? check.error
+              : `Revisi gagal: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Hasil forge dan review tetap tersimpan.`,
           );
         }
-        await onRevised(check.html);
+        await onRevised(check.html, autoNotes.map((n) => n.issue));
         setReviseState("done");
         if (check.warning) {
           warnings.push(check.warning);
@@ -258,6 +338,26 @@ export function AutopilotPanel({
     } finally {
       setRunning(false);
       onRunningChange(false);
+      setStage(null);
+      writeMarker(chapterId, null);
+      setMarkerVersion((v) => v + 1);
+      // Judul tab memberi tahu hasilnya bila penulis sedang di tab/aplikasi lain; HP bergetar sebentar.
+      const original = titleRef.current;
+      titleRef.current = null;
+      if (original !== null) {
+        if (document.visibilityState === "visible") {
+          document.title = original;
+        } else {
+          document.title = `✓ Autopilot berhenti · ${original}`;
+          const restore = () => {
+            if (document.visibilityState !== "visible") return;
+            document.title = original;
+            document.removeEventListener("visibilitychange", restore);
+          };
+          document.addEventListener("visibilitychange", restore);
+        }
+      }
+      navigator.vibrate?.(200);
     }
   };
 
@@ -309,9 +409,33 @@ export function AutopilotPanel({
         <StagePill label="Revisi AI" state={reviseState} />
       </div>
 
+      {running && stage && (
+        <p className="text-sm text-violet-200" aria-live="polite">
+          {stage.label} · {formatElapsed(now - stage.since)} · <span className="text-zinc-400">{stage.typical}</span>
+        </p>
+      )}
+
+      {!running && marker && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-2.5 text-sm text-amber-200">
+          <span className="flex-1">
+            Autopilot sebelumnya terputus (tab ditutup, halaman dimuat ulang, atau HP tidur). Hasil yang sudah jadi tidak
+            hilang. Tekan &quot;Lanjutkan Autopilot&quot; untuk meneruskan dari langkah terakhir.
+          </span>
+          <button
+            onClick={() => {
+              writeMarker(chapterId, null);
+              setMarkerVersion((v) => v + 1);
+            }}
+            className="text-xs text-amber-300 underline hover:text-amber-100"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
       <p className="text-xs text-zinc-400">
         Forge adegan yang belum, Review AI, lalu maksimal 1x Revisi AI untuk catatan penting dan sedang. Berhenti di Review
-        Kamu supaya kamu baca dulu.
+        Kamu supaya kamu baca dulu. Biarkan halaman ini terbuka; layar dijaga tetap menyala selama berjalan.
       </p>
 
       {log.length > 0 && (

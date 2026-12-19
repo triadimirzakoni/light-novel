@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Loader2, Wand2 } from "lucide-react";
 import { streamRevision } from "@/lib/ai/api-client";
+import { streamErrorText } from "@/lib/ai/errors";
 import { validateRevisionStream } from "@/lib/text";
 import type { ReviewState } from "@/lib/story/types";
 import { CATEGORY_LABEL } from "./ReviewStep";
@@ -38,7 +39,7 @@ export function ReviseStep({
   review: ReviewState | null;
   locked: boolean;
   beforeRevise: () => Promise<void>;
-  onRevised: (html: string) => Promise<void>;
+  onRevised: (html: string, appliedIssues: string[]) => Promise<void>;
   onNext: () => void;
 }) {
   const [streaming, setStreaming] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export function ReviseStep({
     });
     setStreaming(null);
     if (!ok) {
-      setError("Revisi gagal. Teks chapter tidak diubah.");
+      setError(`Revisi gagal: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Teks chapter tidak diubah.`);
       return;
     }
     const check = validateRevisionStream(out, prose, notes.length);
@@ -67,7 +68,7 @@ export function ReviseStep({
       setError(check.error);
       return;
     }
-    await onRevised(check.html);
+    await onRevised(check.html, review?.notes.filter((n) => n.selected).map((n) => n.issue) ?? []);
     if (check.warning) setError(check.warning);
     setDone(true);
   };

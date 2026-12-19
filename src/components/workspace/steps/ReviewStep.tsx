@@ -5,6 +5,7 @@ import { Loader2, ShieldAlert } from "lucide-react";
 import { requestReview } from "@/lib/ai/api-client";
 import { htmlToParagraphs } from "@/lib/text";
 import type { ReviewNote, ReviewState } from "@/lib/story/types";
+import { isReviewStale } from "@/lib/story/review";
 
 export const CATEGORY_LABEL: Record<ReviewNote["category"], string> = {
   LORE: "Lore",
@@ -45,14 +46,15 @@ export function ReviewStep({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const paragraphs = useMemo(() => htmlToParagraphs(prose), [prose]);
-  const stale = Boolean(review?.notes.some((n) => n.quote && !paragraphs.some((p) => p.startsWith(n.quote!.slice(0, 40)))));
+  const stale = isReviewStale(review, paragraphs);
 
   const run = async () => {
     setLoading(true);
     setError(null);
     // Catatan yang kamu matikan dikirim supaya review ulang tidak mengulanginya.
     // Catatan "Kecil" memang tidak tercentang dari awal, jadi tidak dihitung sebagai ditolak.
-    const rejected = review?.notes.filter((n) => !n.selected && n.severity !== "low").map((n) => n.issue) ?? [];
+    // Catatan yang sudah diterapkan bukan ditolak.
+    const rejected = review?.notes.filter((n) => !n.selected && !n.applied && n.severity !== "low").map((n) => n.issue) ?? [];
     const res = await requestReview(prose, chapterId, rejected);
     setLoading(false);
     if (res.error || !res.notes) {
@@ -71,7 +73,8 @@ export function ReviewStep({
 
   const selectedCount = review?.notes.filter((n) => n.selected).length ?? 0;
   const selectWhere = (pick: (n: ReviewNote) => boolean) =>
-    review && onChange({ ...review, notes: review.notes.map((n) => ({ ...n, selected: pick(n) })) });
+    // Catatan yang sudah diterapkan tidak ikut dipilih massal (hanya bisa dicentang satu per satu).
+    review && onChange({ ...review, notes: review.notes.map((n) => ({ ...n, selected: !n.applied && pick(n) })) });
 
   return (
     <div className="space-y-4">
@@ -126,7 +129,10 @@ export function ReviewStep({
       )}
 
       {review?.notes.map((n, i) => (
-        <label key={i} className={`block cursor-pointer rounded-xl border p-3 ${SEVERITY_STYLE[n.severity]}`}>
+        <label
+          key={i}
+          className={`block cursor-pointer rounded-xl border p-3 ${n.applied ? "border-zinc-800 bg-zinc-900/30 opacity-70" : SEVERITY_STYLE[n.severity]}`}
+        >
           <div className="flex items-start gap-3">
             <input
               type="checkbox"
@@ -140,6 +146,9 @@ export function ReviewStep({
                 <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">{CATEGORY_LABEL[n.category]}</span>
                 <span className="text-zinc-500">{SEVERITY_LABEL[n.severity]}</span>
                 {n.paragraph && <span className="text-zinc-500">Paragraf {n.paragraph}</span>}
+                {n.applied && (
+                  <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-emerald-300">Sudah diterapkan Revisi AI</span>
+                )}
               </div>
               <p className="text-sm text-zinc-200">{n.issue}</p>
               {n.suggestion && <p className="text-sm text-emerald-300/90">→ {n.suggestion}</p>}

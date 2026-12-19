@@ -88,6 +88,7 @@ function parseReview(content: string | undefined): ReviewState | null {
               suggestion: typeof o.suggestion === "string" ? o.suggestion : "",
               selected: o.selected !== false,
               quote: typeof o.quote === "string" ? o.quote : undefined,
+              applied: o.applied === true ? true : undefined,
             },
           ];
         })

@@ -13,13 +13,13 @@ import {
   TARGETED_REVISION_SYSTEM_PROMPT,
 } from "./prompts";
 import { renderLoreContext, type StoryContext } from "./lore";
+import { aiErrorMessage, isTransientAIError } from "./errors";
 import type { ScenePosition } from "@/lib/story/forgeSource";
 import { CHAPTER_WORDS, sceneTargetWords } from "@/lib/story/length";
 import {
   buildArcPlanContext,
   buildLoreContext,
   getPreviousChapters,
-  LoreUnavailableError,
   getPreviousChapterTail,
   getStoryContext,
 } from "@/lib/story/context";
@@ -57,17 +57,7 @@ function getClient() {
 // Model cadangan bila model utama sedang penuh (503) atau kena limit sesaat.
 const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3-flash-preview"];
 
-/** Pesan error untuk penulis: error database ditampilkan apa adanya, sisanya pesan umum. */
-export function aiErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof LoreUnavailableError) return error.message;
-  return isTransientAIError(error) ? "Gemini sedang penuh. Tunggu 1-2 menit lalu coba lagi." : fallback;
-}
-
-/** Error sementara dari Gemini (penuh, limit, gangguan server) yang layak dicoba ulang. */
-export function isTransientAIError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return /\[(429|500|502|503|504)\b|overloaded|unavailable|RESOURCE_EXHAUSTED|high demand/i.test(msg);
-}
+export { aiErrorMessage, isTransientAIError } from "./errors";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,18 +65,25 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Sama seperti getGenerativeModel, tetapi generateContent/generateContentStream
  * dicoba ulang saat error sementara, lalu pindah ke model cadangan.
  */
-type Usage = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number } | undefined;
+type Usage =
+  | { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number; thoughtsTokenCount?: number }
+  | undefined;
 
-/** Catat pemakaian token per panggilan di log server (Vercel Logs), satu baris JSON. */
-function logUsage(task: string, model: string, usage: Usage) {
-  if (!usage) return;
+/**
+ * Catat pemakaian per panggilan di log server (Vercel Logs), satu baris JSON: token (termasuk
+ * token "berpikir" bila model memakainya), durasi, dan apakah model cadangan yang menjawab.
+ */
+function logUsage(task: string, model: string, usage: Usage, started: number, primary: string) {
   console.info(
     JSON.stringify({
       ai_usage: task,
       model,
-      prompt: usage.promptTokenCount ?? 0,
-      output: usage.candidatesTokenCount ?? 0,
-      total: usage.totalTokenCount ?? 0,
+      fallback: model.replace(/^models\//, "") !== primary,
+      ms: Date.now() - started,
+      prompt: usage?.promptTokenCount ?? 0,
+      output: usage?.candidatesTokenCount ?? 0,
+      thoughts: usage?.thoughtsTokenCount ?? 0,
+      total: usage?.totalTokenCount ?? 0,
     }),
   );
 }
@@ -108,8 +105,9 @@ function resilientModel(params: ModelParams) {
   const task = taskName(params);
   const generateLogged = (prompt: string) =>
     run(async (m) => {
+      const started = Date.now();
       const r = await m.generateContent(prompt);
-      logUsage(task, m.model, r.response.usageMetadata);
+      logUsage(task, m.model, r.response.usageMetadata, started, params.model);
       return r;
     });
   async function run<T>(call: (m: GenerativeModel) => Promise<T>): Promise<T> {
@@ -132,9 +130,10 @@ function resilientModel(params: ModelParams) {
     generateContent: generateLogged,
     generateContentStream: (prompt: string) =>
       run(async (m) => {
+        const started = Date.now();
         const r = await m.generateContentStream(prompt);
         // Jumlah token baru diketahui setelah stream selesai.
-        r.response.then((res) => logUsage(task, m.model, res.usageMetadata)).catch(() => {});
+        r.response.then((res) => logUsage(task, m.model, res.usageMetadata, started, params.model)).catch(() => {});
         return r;
       }),
     /** generateContent + parse JSON; dicoba sekali lagi bila JSON rusak atau terpotong. */
@@ -166,7 +165,7 @@ function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
       } catch (error) {
         if (!cancelled) {
           console.error(errorMessage, error);
-          const shown = error instanceof LoreUnavailableError ? error.message : errorMessage;
+          const shown = aiErrorMessage(error, errorMessage);
           controller.enqueue(encoder.encode(`\n\n[ERROR: ${shown}]`));
         }
       } finally {
@@ -271,7 +270,7 @@ export function streamProse(
 
     const result = await model.generateContentStream(finalPrompt);
     for await (const chunk of result.stream) yield chunk.text();
-  }, "Gagal menghubungi The Forge. Cek koneksi atau API Key.");
+  }, "Forge gagal karena error yang tidak dikenali. Coba lagi; bila berulang, cek Logs di Vercel.");
 }
 
 /** notes kosong = revisi menyeluruh; berisi = hanya terapkan catatan itu. */
@@ -294,7 +293,7 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
       : `[PROSE TO REVISE AND POLISH]:\n${proseToRevise}`;
     const result = await model.generateContentStream(prompt);
     for await (const chunk of result.stream) yield chunk.text();
-  }, "Gagal menghubungi The Editors Panel. Cek koneksi atau limit.");
+  }, "Revisi AI gagal karena error yang tidak dikenali. Coba lagi; bila berulang, cek Logs di Vercel.");
 }
 
 /**
@@ -325,7 +324,7 @@ export function streamCommentRevision(proseToRevise: string, chapterId: string, 
     ].join("\n\n---\n\n");
     const result = await model.generateContentStream(prompt);
     for await (const chunk of result.stream) yield chunk.text();
-  }, "Gagal menghubungi The Editors Panel. Cek koneksi atau limit.");
+  }, "Revisi AI gagal karena error yang tidak dikenali. Coba lagi; bila berulang, cek Logs di Vercel.");
 }
 
 function normalizeNotes(raw: unknown): ReviewNote[] {

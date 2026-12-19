@@ -11,6 +11,7 @@ import {
   renameChapter,
   reopenChapter,
   saveBeats,
+  setChapterStep,
   saveProse,
   saveReview,
 } from "@/app/actions/story";
@@ -25,6 +26,7 @@ import type {
   SuggestionOption,
 } from "@/lib/story/types";
 import { useStaleBeats } from "@/lib/story/forgeSource";
+import { isReviewStale, markApplied } from "@/lib/story/review";
 import { AssignChapter } from "./NavigatorButtons";
 import { STEP_LABEL } from "./StepBadge";
 import { useDebouncedSave, type SaveStatus } from "./useDebouncedSave";
@@ -133,7 +135,14 @@ export default function ChapterWorkspace({
   );
   const [prose, setProse] = useState(chapter.prose);
   const [forgedSnapshot, setForgedSnapshot] = useState(chapter.forgedSnapshot);
-  const [review, setReview] = useState<ReviewState | null>(chapter.review);
+  const [review, setReviewState] = useState<ReviewState | null>(chapter.review);
+  // Autopilot memanggil handler berurutan dalam satu run: simpan review terbaru di ref
+  // supaya langkah berikutnya tidak membaca nilai lama dari closure.
+  const reviewRef = useRef<ReviewState | null>(chapter.review);
+  const setReview = (r: ReviewState | null) => {
+    reviewRef.current = r;
+    setReviewState(r);
+  };
   const locked = step === "FINAL";
   const [autopilotRunning, setAutopilotRunning] = useState(false);
   const [autopilotWarning, setAutopilotWarning] = useState<string | null>(null);
@@ -145,14 +154,12 @@ export default function ChapterWorkspace({
 
   // Status per tab untuk stepper: selesai, langkah berikutnya, atau basi (perlu diulang).
   const paragraphs = useMemo(() => htmlToParagraphs(prose), [prose]);
-  const reviewStale = Boolean(
-    review?.notes.some((n) => n.quote && !paragraphs.some((p) => p.startsWith(n.quote!.slice(0, 40)))),
-  );
+  const reviewStale = isReviewStale(review, paragraphs);
   const hasPlan = beats.some((b) => b.content.trim());
   const nextTab = nextTabForStep(step, hasPlan);
   const tabState = (t: Tab): "done" | "next" | "stale" | "todo" => {
     if (t === "forge" && staleBeats.size > 0) return "stale";
-    if (t === "review" && reviewStale && !after(step, "AI_REVISED")) return "stale";
+    if (t === "review" && reviewStale && step !== "FINAL") return "stale";
     if (t === nextTab) return "next";
     if (t === "plan" && hasPlan) return "done";
     const doneAt = TAB_DONE_AT[t];
@@ -280,10 +287,17 @@ export default function ChapterWorkspace({
     reviewSaver.schedule(r);
   };
 
-  const onRevised = async (html: string) => {
+  /** appliedIssues: catatan review yang baru diterapkan (centangnya dilepas, ditandai Diterapkan). */
+  const onRevised = async (html: string, appliedIssues: string[] = []) => {
     setProse(html);
     await saveProse(id, html, { step: "AI_REVISED", snapshot: "AI_REVISED" });
     setStep("AI_REVISED");
+    const current = reviewRef.current;
+    if (current && appliedIssues.length) {
+      const next = markApplied(current, appliedIssues);
+      setReview(next);
+      await saveReview(id, next, false);
+    }
   };
 
   const onAuthorEdit = (html: string) => {
@@ -479,9 +493,12 @@ export default function ChapterWorkspace({
             onRevised={onRevised}
             onDone={(warning) => {
               setAutopilotWarning(warning ?? null);
-              void flushAll().then(() => {
+              void flushAll().then(async () => {
+                // Autopilot selesai = penulis sekarang di Review Kamu: status ikut pindah.
+                setStep("AUTHOR_REVIEW");
                 setTab("author");
                 window.scrollTo({ top: 0, behavior: "smooth" });
+                await setChapterStep(id, "AUTHOR_REVIEW");
               });
             }}
           />

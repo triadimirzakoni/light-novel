@@ -2,6 +2,20 @@
 // Dipakai di browser: memanggil /api/ai/* (server yang memegang API key).
 import type { BeatInputKey, ReviewNote, SuggestionOption } from "@/lib/story/types";
 import type { ScenePosition } from "@/lib/story/forgeSource";
+import { httpErrorMessage } from "./errors";
+
+const OFFLINE = "Koneksi internet terputus atau server tidak bisa dihubungi. Cek sinyal lalu coba lagi.";
+
+/** Pesan error dari balasan gagal: pesan JSON server bila ada, selain itu menurut status HTTP. */
+async function errorFrom(res: Response, label: string): Promise<string> {
+  try {
+    const data = await res.json();
+    if (data && typeof data.error === "string") return data.error;
+  } catch {
+    // Bukan JSON (mis. halaman timeout Vercel).
+  }
+  return httpErrorMessage(res.status, label);
+}
 
 async function streamFrom(url: string, payload: unknown, onChunk: (text: string) => void, label: string): Promise<boolean> {
   try {
@@ -14,7 +28,10 @@ async function streamFrom(url: string, payload: unknown, onChunk: (text: string)
       window.location.href = "/login";
       return false;
     }
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok || !res.body) {
+      onChunk(`\n\n[ERROR: ${await errorFrom(res, label)}]`);
+      return false;
+    }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let errored = false;
@@ -27,8 +44,8 @@ async function streamFrom(url: string, payload: unknown, onChunk: (text: string)
     }
     return !errored;
   } catch (error) {
-    console.error(`Gagal ${label}:`, error);
-    onChunk(`\n\n[ERROR: Gagal ${label}. Cek koneksi.]`);
+    console.error(`${label} gagal:`, error);
+    onChunk(`\n\n[ERROR: ${OFFLINE}]`);
     return false;
   }
 }
@@ -37,13 +54,13 @@ export function streamBeat(
   args: { draft: string; previousProse: string; chapterId: string; input: BeatInputKey; position?: ScenePosition },
   onChunk: (text: string) => void,
 ) {
-  return streamFrom("/api/ai/forge", args, onChunk, "menghubungi The Forge");
+  return streamFrom("/api/ai/forge", args, onChunk, "Forge");
 }
 
 export function streamRevision(
   args: { prose: string; chapterId: string; notes: string[]; comment?: string },
   onChunk: (text: string) => void) {
-  return streamFrom("/api/ai/revise", args, onChunk, "menghubungi The Editors Panel");
+  return streamFrom("/api/ai/revise", args, onChunk, "Revisi AI");
 }
 
 export async function requestReview(
@@ -61,10 +78,11 @@ export async function requestReview(
       window.location.href = "/login";
       return {};
     }
+    if (!res.ok) return { error: await errorFrom(res, "Review AI") };
     const data = await res.json();
-    return res.ok ? { notes: data.notes as ReviewNote[] } : { error: data.error ?? `HTTP ${res.status}` };
+    return { notes: data.notes as ReviewNote[] };
   } catch {
-    return { error: "Review AI gagal. Cek koneksi." };
+    return { error: OFFLINE };
   }
 }
 
@@ -82,9 +100,10 @@ export async function requestSuggestions(
       window.location.href = "/login";
       return {};
     }
+    if (!res.ok) return { error: await errorFrom(res, "Usulan AI") };
     const data = await res.json();
-    return res.ok ? { options: data.options as SuggestionOption[] } : { error: data.error ?? `HTTP ${res.status}` };
+    return { options: data.options as SuggestionOption[] };
   } catch {
-    return { error: "Usulan AI gagal. Cek koneksi." };
+    return { error: OFFLINE };
   }
 }

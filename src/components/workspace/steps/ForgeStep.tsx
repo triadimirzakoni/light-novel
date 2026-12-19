@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { streamBeat } from "@/lib/ai/api-client";
+import { streamErrorText } from "@/lib/ai/errors";
 import { countWords, htmlToText, validateForgeStream } from "@/lib/text";
 import { lengthStatus } from "@/lib/story/length";
 import type { BeatDTO } from "@/lib/story/types";
@@ -58,7 +59,7 @@ export function ForgeStep({
     });
     setStreaming(null);
     if (!ok) {
-      setError(`Adegan ${index + 1} gagal di-forge. Hasil lama (bila ada) tidak diubah.`);
+      setError(`Adegan ${index + 1} gagal di-forge: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Hasil lama (bila ada) tidak diubah.`);
       return null;
     }
     const check = validateForgeStream(out);

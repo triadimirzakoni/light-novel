@@ -8,6 +8,8 @@
     "vercel-build": "prisma generate && prisma db push --skip-generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "check": "tsc --noEmit && eslint src tests && npm run test",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed"
   },

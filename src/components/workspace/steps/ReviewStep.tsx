@@ -50,7 +50,10 @@ export function ReviewStep({
   const run = async () => {
     setLoading(true);
     setError(null);
-    const res = await requestReview(prose, chapterId);
+    // Catatan yang kamu matikan dikirim supaya review ulang tidak mengulanginya.
+    // Catatan "Kecil" memang tidak tercentang dari awal, jadi tidak dihitung sebagai ditolak.
+    const rejected = review?.notes.filter((n) => !n.selected && n.severity !== "low").map((n) => n.issue) ?? [];
+    const res = await requestReview(prose, chapterId, rejected);
     setLoading(false);
     if (res.error || !res.notes) {
       setError(res.error ?? "Review AI gagal.");

@@ -96,12 +96,13 @@ You receive one FINAL chapter (English prose), the continuity facts that were tr
 Produce the memory that the AI co-writer will read before writing the NEXT chapters.
 
 "summary": 3-6 sentences in Bahasa Indonesia. What happened, in order, and how the chapter ends (exact final situation). Name characters. No evaluation, no foreshadowing guesses.
-"facts": the state of the story at the END of this chapter that later chapters must respect, in Bahasa Indonesia, one short sentence each, max 20. Start every fact with exactly one of these tags, so facts stay findable across 100+ chapters:
+"facts": the state of the story at the END of this chapter that later chapters must respect, in Bahasa Indonesia, one short sentence each, max 20 (plus all [PERMANEN] facts). Start every fact with exactly one of these tags, so facts stay findable across 100+ chapters:
 - [POSISI] where each character is and who is with whom
 - [KONDISI] injuries and physical condition, exhaustion, Dissolving damage
 - [BARANG] items gained, lost or carried
 - [PENGETAHUAN] what a character now knows or suspects, and what they still do NOT know; powers revealed to others
 - [JANJI/KONFLIK] promises, debts, open conflicts, relationship shifts
+- [PERMANEN] a fact that stays true for the rest of the story (a lost limb, a death, a sworn oath, a permanent scar or curse). Use it sparingly. Every [PERMANEN] fact from the previous facts MUST be copied forward word for word; [PERMANEN] facts do not count toward the limit of 20.
 Example: "[KONDISI] Tangan kiri Kael terluka dan belum diobati."
 Carry forward previous facts that are still true; drop ones this chapter resolved. Do not invent anything not supported by the prose or the author's notes.
 Write ONLY what happens on the page. Never state the hidden truth behind anything (what the world, the Fragments, the Church or The Dreamer really are), never guess at secrets, and never write what a character "will" learn. A [PENGETAHUAN] fact records only what a character saw, heard or was told in the prose. Name a character in a fact only if the POV has learned that name on the page; otherwise describe them ("gadis bergaun beludru").

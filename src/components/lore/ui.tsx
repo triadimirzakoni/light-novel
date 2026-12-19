@@ -2,7 +2,7 @@
 // Potongan UI kecil yang dipakai semua panel di halaman /lore.
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 
 export const inputCls =
@@ -34,12 +34,45 @@ export function ErrorText({ error }: { error: string | null }) {
   return error ? <p className="text-sm text-red-400">{error}</p> : null;
 }
 
+// Jumlah kartu lore yang punya perubahan belum disimpan (untuk peringatan sebelum keluar halaman).
+let dirtyCount = 0;
+const dirtyListeners = new Set<() => void>();
+const emitDirty = () => dirtyListeners.forEach((l) => l());
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (dirtyCount > 0) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+}
+
+export function useUnsavedLoreCount(): number {
+  return useSyncExternalStore(
+    (l) => {
+      dirtyListeners.add(l);
+      return () => dirtyListeners.delete(l);
+    },
+    () => dirtyCount,
+    () => 0,
+  );
+}
+
 export function SaveButton({ dirty, busy, onClick }: { dirty: boolean; busy: boolean; onClick: () => void }) {
+  useEffect(() => {
+    if (!dirty) return;
+    dirtyCount++;
+    if (dirtyCount === 1) window.addEventListener("beforeunload", onBeforeUnload);
+    emitDirty();
+    return () => {
+      dirtyCount--;
+      if (dirtyCount === 0) window.removeEventListener("beforeunload", onBeforeUnload);
+      emitDirty();
+    };
+  }, [dirty]);
   return (
     <button
       onClick={onClick}
       disabled={!dirty || busy}
-      className="flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-600 disabled:bg-zinc-800 disabled:text-zinc-500"
+      className="flex min-h-9 items-center gap-1 rounded-md bg-emerald-700 px-3 text-xs font-medium text-white hover:bg-emerald-600 disabled:bg-zinc-800 disabled:text-zinc-500 sm:min-h-7"
     >
       {busy && <Loader2 size={12} className="animate-spin" />}
       {dirty ? "Simpan" : "Tersimpan"}
@@ -97,7 +130,7 @@ export function MoveButtons({
   last: boolean;
   disabled?: boolean;
 }) {
-  const cls = "rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30";
+  const cls = "rounded p-2 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30 sm:p-0.5";
   return (
     <span className="flex items-center">
       <button onClick={() => onMove(-1)} disabled={first || disabled} className={cls} aria-label="Naikkan">

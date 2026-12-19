@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireAuth } from "@/lib/auth/server";
-import { STAGES, type StageKey } from "@/lib/story/stages";
+import { STAGES, stageIndex, type StageKey } from "@/lib/story/stages";
 import type {
   BeatDTO,
   ChapterStepKey,
@@ -15,7 +15,7 @@ import type {
 } from "@/lib/story/types";
 import { getStoryContext } from "@/lib/story/context";
 import { detectFinalChanges, generateMemory } from "@/lib/ai/gemini-server";
-import { htmlToText } from "@/lib/text";
+import { countWords, htmlToText } from "@/lib/text";
 import { id, text } from "@/lib/story/validate";
 
 const STEPS: ChapterStepKey[] = ["PLAN", "DRAFT", "FORGED", "AI_REVIEWED", "AI_REVISED", "AUTHOR_REVIEW", "FINAL"];
@@ -146,6 +146,9 @@ export async function saveProse(
   const prose = text(proseInput);
   const step = opts.step && STEPS.includes(opts.step) && opts.step !== "FINAL" ? opts.step : undefined;
   const snapshot = opts.snapshot && STEPS.includes(opts.snapshot) ? opts.snapshot : undefined;
+  // Hasil AI (forge/revisi) akan menimpa prosa: simpan dulu prosa yang sekarang bila belum ada di riwayat,
+  // supaya editan penulis sebelumnya selalu bisa dipulihkan.
+  if (snapshot) await snapshotCurrent(chapterId, prose, "Sebelum ditimpa");
   await prisma.$transaction([
     prisma.chapter.update({ where: { id: chapterId }, data: { proseContent: prose, ...(step ? { step } : {}) } }),
     ...(snapshot
@@ -156,6 +159,74 @@ export async function saveProse(
         ]
       : []),
   ]);
+}
+
+// ---------------- Riwayat versi ----------------
+
+/** Versi yang berisi prosa (AI_REVIEWED menyimpan JSON review, bukan prosa). */
+const PROSE_VERSION = { step: { not: "AI_REVIEWED" as const } };
+const MAX_VERSIONS = 40;
+
+/** Simpan prosa yang ada di database sebagai versi, bila berbeda dari isi baru dan dari versi terakhir. */
+async function snapshotCurrent(chapterId: string, incoming: string | null, note: string) {
+  const [chapter, newest] = await Promise.all([
+    prisma.chapter.findUnique({ where: { id: chapterId }, select: { proseContent: true, step: true } }),
+    prisma.chapterVersion.findFirst({ where: { chapterId, ...PROSE_VERSION }, orderBy: { createdAt: "desc" }, select: { content: true } }),
+  ]);
+  const current = chapter?.proseContent ?? "";
+  if (!chapter || !htmlToText(current).trim() || current === incoming || current === newest?.content) return;
+  await prisma.chapterVersion.create({
+    data: { chapterId, step: chapter.step === "FINAL" ? "AUTHOR_REVIEW" : chapter.step, content: current, note },
+  });
+  await pruneVersions(chapterId);
+}
+
+/** Simpan paling banyak MAX_VERSIONS versi prosa; versi FINAL tidak pernah dihapus. */
+async function pruneVersions(chapterId: string) {
+  const old = await prisma.chapterVersion.findMany({
+    where: { chapterId, step: { notIn: ["AI_REVIEWED", "FINAL"] } },
+    orderBy: { createdAt: "desc" },
+    skip: MAX_VERSIONS,
+    select: { id: true },
+  });
+  if (old.length) await prisma.chapterVersion.deleteMany({ where: { id: { in: old.map((v) => v.id) } } });
+}
+
+export type VersionSummary = { id: string; step: ChapterStepKey; note: string | null; createdAt: string; words: number };
+
+export async function listVersions(chapterIdInput: string): Promise<VersionSummary[]> {
+  await requireAuth();
+  const versions = await prisma.chapterVersion.findMany({
+    where: { chapterId: id(chapterIdInput), ...PROSE_VERSION },
+    orderBy: { createdAt: "desc" },
+    take: MAX_VERSIONS + 10,
+  });
+  return versions.map((v) => ({
+    id: v.id,
+    step: v.step,
+    note: v.note,
+    createdAt: v.createdAt.toISOString(),
+    words: countWords(v.content),
+  }));
+}
+
+export async function getVersionContent(versionIdInput: string): Promise<string> {
+  await requireAuth();
+  const v = await prisma.chapterVersion.findUniqueOrThrow({ where: { id: id(versionIdInput) } });
+  if (v.step === "AI_REVIEWED") throw new Error("Versi ini bukan prosa.");
+  return v.content;
+}
+
+/** Pulihkan prosa dari sebuah versi. Prosa saat ini disimpan dulu sebagai versi "sebelum dipulihkan". */
+export async function restoreVersion(chapterIdInput: string, versionIdInput: string): Promise<string> {
+  await requireAuth();
+  const chapterId = id(chapterIdInput);
+  await assertEditable(chapterId);
+  const v = await prisma.chapterVersion.findUniqueOrThrow({ where: { id: id(versionIdInput) } });
+  if (v.chapterId !== chapterId || v.step === "AI_REVIEWED") throw new Error("Versi tidak cocok dengan chapter ini.");
+  await snapshotCurrent(chapterId, v.content, "Sebelum dipulihkan");
+  await prisma.chapter.update({ where: { id: chapterId }, data: { proseContent: v.content } });
+  return v.content;
 }
 
 export async function setChapterStep(chapterIdInput: string, step: ChapterStepKey) {
@@ -194,7 +265,14 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
   if (!chapter.subArcId) throw new Error("Tempatkan chapter ini ke sebuah sub-arc dulu sebelum difinalkan.");
   const proseContent = chapter.proseContent;
 
-  const stages = (changes.stages ?? []).filter((s) => STAGES.includes(s.stage as StageKey));
+  // Tahap tokoh hanya boleh naik dibanding tahapnya sebelum chapter ini.
+  const before = await getStoryContext(chapterId);
+  const stageBefore = new Map(before.characters.map((c) => [c.id, c.stage]));
+  const stages = (changes.stages ?? []).filter((s) => {
+    if (!STAGES.includes(s.stage as StageKey)) return false;
+    const prev = stageBefore.get(s.characterId);
+    return !prev || stageIndex(s.stage as StageKey) > stageIndex(prev);
+  });
   const revealIds = (changes.revealIds ?? []).map(id);
   const notes = (changes.notes ?? []).map((n) => text(n, 2000).trim()).filter(Boolean);
 
@@ -257,7 +335,9 @@ export async function updateMemory(chapterIdInput: string, summaryInput: string,
   await requireAuth();
   const chapterId = id(chapterIdInput);
   const summary = text(summaryInput, 10_000).trim();
-  if (!Array.isArray(factsInput) || factsInput.length > 50) throw new Error("Daftar fakta tidak valid.");
+  if (!Array.isArray(factsInput) || factsInput.length > 60) throw new Error("Daftar fakta tidak valid.");
+  const ch = await prisma.chapter.findUnique({ where: { id: chapterId }, select: { step: true } });
+  if (ch?.step !== "FINAL") throw new Error("Memori hanya untuk chapter yang sudah final.");
   const facts = factsInput.map((f) => text(f, 1000).trim()).filter(Boolean);
   await prisma.chapterMemory.upsert({
     where: { chapterId },

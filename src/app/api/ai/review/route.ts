@@ -7,12 +7,15 @@ import { optionalId, readBody } from "../_shared";
 export const maxDuration = 300;
 
 export async function POST(request: Request) {
-  const body = await readBody<{ prose: string; chapterId?: unknown }>(request, ["prose"]);
+  const body = await readBody<{ prose: string; chapterId?: unknown; rejected?: unknown }>(request, ["prose"]);
   if (body instanceof Response) return body;
   const paragraphs = htmlToParagraphs(body.prose);
   if (!paragraphs.length) return Response.json({ error: "Chapter masih kosong." }, { status: 400 });
   try {
-    return Response.json({ notes: await reviewChapter(paragraphs, optionalId(body.chapterId)) });
+    const rejected = Array.isArray(body.rejected)
+      ? body.rejected.filter((n): n is string => typeof n === "string" && n.trim().length > 0).slice(0, 20).map((n) => n.slice(0, 500))
+      : [];
+    return Response.json({ notes: await reviewChapter(paragraphs, optionalId(body.chapterId), rejected) });
   } catch (error) {
     console.error("Gagal review chapter:", error);
     return Response.json({ error: aiErrorMessage(error, "Review AI gagal. Coba lagi.") }, { status: 502 });

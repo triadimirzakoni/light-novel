@@ -14,6 +14,7 @@ import {
 } from "./prompts";
 import { renderLoreContext, type StoryContext } from "./lore";
 import type { ScenePosition } from "@/lib/story/forgeSource";
+import { CHAPTER_WORDS, sceneTargetWords } from "@/lib/story/length";
 import {
   buildArcPlanContext,
   buildLoreContext,
@@ -56,13 +57,13 @@ function getClient() {
 // Model cadangan bila model utama sedang penuh (503) atau kena limit sesaat.
 const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3-flash-preview"];
 
-/** Error sementara dari Gemini (penuh, limit, gangguan server) yang layak dicoba ulang. */
 /** Pesan error untuk penulis: error database ditampilkan apa adanya, sisanya pesan umum. */
 export function aiErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof LoreUnavailableError) return error.message;
   return isTransientAIError(error) ? "Gemini sedang penuh. Tunggu 1-2 menit lalu coba lagi." : fallback;
 }
 
+/** Error sementara dari Gemini (penuh, limit, gangguan server) yang layak dicoba ulang. */
 export function isTransientAIError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
   return /\[(429|500|502|503|504)\b|overloaded|unavailable|RESOURCE_EXHAUSTED|high demand/i.test(msg);
@@ -74,8 +75,43 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Sama seperti getGenerativeModel, tetapi generateContent/generateContentStream
  * dicoba ulang saat error sementara, lalu pindah ke model cadangan.
  */
+type Usage = { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number } | undefined;
+
+/** Catat pemakaian token per panggilan di log server (Vercel Logs), satu baris JSON. */
+function logUsage(task: string, model: string, usage: Usage) {
+  if (!usage) return;
+  console.info(
+    JSON.stringify({
+      ai_usage: task,
+      model,
+      prompt: usage.promptTokenCount ?? 0,
+      output: usage.candidatesTokenCount ?? 0,
+      total: usage.totalTokenCount ?? 0,
+    }),
+  );
+}
+
+/** Nama tugas dari awal system prompt, untuk log pemakaian. */
+function taskName(params: ModelParams): string {
+  const sys = typeof params.systemInstruction === "string" ? params.systemInstruction : "";
+  if (sys.startsWith(BASE_SYSTEM_PROMPT.slice(0, 40))) return "forge";
+  if (sys.startsWith(REVIEW_SYSTEM_PROMPT.slice(0, 40))) return "review";
+  if (sys.startsWith(MEMORY_SYSTEM_PROMPT.slice(0, 40))) return "memory";
+  if (sys.startsWith(SUGGEST_SYSTEM_PROMPT.slice(0, 40))) return "suggest";
+  if (sys.startsWith(COMMENT_REVISION_SYSTEM_PROMPT.slice(0, 40))) return "comment-revision";
+  if (sys.startsWith(TARGETED_REVISION_SYSTEM_PROMPT.slice(0, 40)) || sys.startsWith(REVISION_SYSTEM_PROMPT.slice(0, 40))) return "revision";
+  return "other";
+}
+
 function resilientModel(params: ModelParams) {
   const models = [params.model, ...FALLBACK_MODELS.filter((m) => m !== params.model)];
+  const task = taskName(params);
+  const generateLogged = (prompt: string) =>
+    run(async (m) => {
+      const r = await m.generateContent(prompt);
+      logUsage(task, m.model, r.response.usageMetadata);
+      return r;
+    });
   async function run<T>(call: (m: GenerativeModel) => Promise<T>): Promise<T> {
     let last: unknown;
     for (const name of models) {
@@ -93,16 +129,22 @@ function resilientModel(params: ModelParams) {
     throw last;
   }
   return {
-    generateContent: (prompt: string) => run((m) => m.generateContent(prompt)),
-    generateContentStream: (prompt: string) => run((m) => m.generateContentStream(prompt)),
+    generateContent: generateLogged,
+    generateContentStream: (prompt: string) =>
+      run(async (m) => {
+        const r = await m.generateContentStream(prompt);
+        // Jumlah token baru diketahui setelah stream selesai.
+        r.response.then((res) => logUsage(task, m.model, res.usageMetadata)).catch(() => {});
+        return r;
+      }),
     /** generateContent + parse JSON; dicoba sekali lagi bila JSON rusak atau terpotong. */
     async generateJson(prompt: string): Promise<unknown> {
       try {
-        return parseJson((await run((m) => m.generateContent(prompt))).response.text());
+        return parseJson((await generateLogged(prompt)).response.text());
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         console.warn("JSON dari Gemini rusak, mencoba sekali lagi:", error.message);
-        return parseJson((await run((m) => m.generateContent(prompt))).response.text());
+        return parseJson((await generateLogged(prompt)).response.text());
       }
     },
   };
@@ -154,6 +196,10 @@ function positionBlock(position?: ScenePosition): string {
   if (position.total >= 2) {
     lines.push(`[SCENE POSITION]: This is scene ${position.index} of ${position.total} in this chapter. Write ONLY this scene.`);
   }
+  // Webnovel: chapter ±2.000–2.500 kata, dibagi rata ke adegan.
+  lines.push(
+    `[LENGTH]: Aim for about ${sceneTargetWords(position.total)} words for this scene (the whole chapter targets ${CHAPTER_WORDS.min}-${CHAPTER_WORDS.max} words). Do not pad with filler or invent events to reach it; a tighter scene is better than a padded one.`,
+  );
   if (position.index === 1) {
     lines.push(
       "This scene OPENS the chapter: start inside an action, a sound or a physical sensation within the first two sentences. No weather report, no recap of the previous chapter, no scene-setting paragraph first. Do not change the chronological order of the author's events to achieve this.",
@@ -289,7 +335,7 @@ function normalizeNotes(raw: unknown): ReviewNote[] {
       : Array.isArray(raw)
         ? raw
         : [];
-  return list.slice(0, 10).flatMap((n): ReviewNote[] => {
+  const notes = list.flatMap((n): ReviewNote[] => {
     if (!n || typeof n !== "object") return [];
     const o = n as Record<string, unknown>;
     if (typeof o.issue !== "string" || !o.issue.trim()) return [];
@@ -306,9 +352,38 @@ function normalizeNotes(raw: unknown): ReviewNote[] {
       },
     ];
   });
+  return orderNotes(notes);
 }
 
-export async function reviewChapter(paragraphs: string[], chapterId?: string): Promise<ReviewNote[]> {
+const CATEGORY_PRIORITY: ReviewNote["category"][] = [
+  "LORE",
+  "SPOILER",
+  "STAGE_LIMIT",
+  "CONTINUITY",
+  "POV_LEAK",
+  "OOC",
+  "PACING",
+  "PROSE",
+];
+const SEVERITY_PRIORITY = { high: 0, medium: 1, low: 2 } as const;
+const MAX_NOTES = 8;
+const MAX_PROSE_NOTES = 3;
+
+/** Aturan review dijamin di kode, bukan hanya diminta di prompt: masalah cerita dulu, maks 8, gaya maks 3. */
+export function orderNotes(notes: ReviewNote[]): ReviewNote[] {
+  const sorted = [...notes].sort(
+    (a, b) =>
+      SEVERITY_PRIORITY[a.severity] - SEVERITY_PRIORITY[b.severity] ||
+      CATEGORY_PRIORITY.indexOf(a.category) - CATEGORY_PRIORITY.indexOf(b.category),
+  );
+  const story = sorted.filter((n) => n.category !== "PROSE" && n.category !== "PACING");
+  const style = sorted.filter((n) => n.category === "PACING" || n.category === "PROSE");
+  const prose = style.filter((n) => n.category === "PROSE").slice(0, MAX_PROSE_NOTES);
+  const pacing = style.filter((n) => n.category === "PACING");
+  return [...story, ...pacing, ...prose].slice(0, MAX_NOTES);
+}
+
+export async function reviewChapter(paragraphs: string[], chapterId?: string, rejected: string[] = []): Promise<ReviewNote[]> {
   if (isFakeAI()) return fakeReview(paragraphs);
   const model = resilientModel({
     model: "gemini-3.5-flash",
@@ -346,11 +421,29 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string): P
         .slice(-16_000)}\n\n`
     : "";
   const numbered = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
-  return normalizeNotes(await model.generateJson(`${prevBlock}CHAPTER TO REVIEW:\n${numbered}`));
+  // Catatan yang dimatikan penulis di review sebelumnya: jangan diulang.
+  const rejectedBlock = rejected.length
+    ? `[NOTES THE AUTHOR ALREADY REJECTED — do not raise these again, even reworded]:\n${rejected.map((r) => `- ${r}`).join("\n")}\n\n`
+    : "";
+  return normalizeNotes(await model.generateJson(`${prevBlock}${rejectedBlock}CHAPTER TO REVIEW:\n${numbered}`));
 }
 
 function parseJson(text: string): unknown {
   return JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, ""));
+}
+
+const PERMANENT = /^\s*\[PERMANEN\]/i;
+const MAX_FACTS = 20;
+const MAX_PERMANENT = 30;
+
+/**
+ * Fakta [PERMANEN] tidak ikut jatah 20 dan tidak boleh hilang: yang dari memori sebelumnya
+ * dipasang lagi bila AI lupa menyalinnya. Penulis tetap bisa menghapusnya lewat Edit memori.
+ */
+export function limitFacts(facts: string[], previousFacts: string[]): string[] {
+  const permanent = [...new Set([...previousFacts.filter((f) => PERMANENT.test(f)), ...facts.filter((f) => PERMANENT.test(f))])];
+  const rest = facts.filter((f) => !PERMANENT.test(f));
+  return [...permanent.slice(0, MAX_PERMANENT), ...rest.slice(0, MAX_FACTS)];
 }
 
 /** Memori chapter final: ringkasan + fakta kontinuitas untuk chapter berikutnya. */
@@ -389,7 +482,7 @@ export async function generateMemory(
   const facts = Array.isArray(raw.facts)
     ? raw.facts.filter((f): f is string => typeof f === "string" && f.trim().length > 0)
     : [];
-  return { summary: typeof raw.summary === "string" ? raw.summary.trim() : "", facts: facts.slice(0, 20) };
+  return { summary: typeof raw.summary === "string" ? raw.summary.trim() : "", facts: limitFacts(facts, args.previousFacts) };
 }
 
 /** Tiga usulan isi chapter berikutnya, masing-masing berupa daftar adegan garis besar. */

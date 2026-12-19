@@ -18,7 +18,7 @@ export function NewChapterButton({ subArcId }: { subArcId: string }) {
         })
       }
       disabled={pending}
-      className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-800 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-950 disabled:opacity-50"
+      className="flex min-h-10 shrink-0 items-center gap-1 rounded-md border border-emerald-800 px-3 text-xs text-emerald-400 hover:bg-emerald-950 disabled:opacity-50 sm:min-h-8"
     >
       {pending ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Chapter
     </button>
@@ -98,7 +98,7 @@ export function MoveChapterButtons({ chapterId, first, last }: { chapterId: stri
       await moveChapter(chapterId, direction);
       router.refresh();
     });
-  const cls = "rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-25";
+  const cls = "rounded p-2 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-25 sm:p-1";
   return (
     <div className="flex shrink-0 items-center">
       <button aria-label="Geser naik" title="Geser naik" disabled={first || pending} onClick={() => move(-1)} className={cls}>

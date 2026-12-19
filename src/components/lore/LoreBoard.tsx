@@ -10,11 +10,13 @@ import { ArcsPanel } from "./ArcsPanel";
 import { CharactersPanel } from "./CharactersPanel";
 import { RevealsPanel } from "./RevealsPanel";
 import { WorldPanel } from "./WorldPanel";
+import { useUnsavedLoreCount } from "./ui";
 
 type Tab = "arcs" | "world" | "characters" | "reveals";
 
 export function LoreBoard({ data }: { data: LoreBoardData }) {
   const [tab, setTab] = useState<Tab>("arcs");
+  const unsaved = useUnsavedLoreCount();
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: "arcs", label: "Arc & sub-arc", count: data.arcs.length },
     { key: "world", label: "Dunia", count: data.sections.length },
@@ -44,7 +46,7 @@ export function LoreBoard({ data }: { data: LoreBoardData }) {
             <button
               key={t.key}
               onClick={() => setTab(t.key)}
-              className={`shrink-0 rounded-full px-3 py-1 text-sm ${
+              className={`flex min-h-9 shrink-0 items-center rounded-full px-3 text-sm sm:min-h-7 ${
                 tab === t.key ? "bg-emerald-700 text-white" : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -54,12 +56,29 @@ export function LoreBoard({ data }: { data: LoreBoardData }) {
         </nav>
       </header>
 
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
-        {tab === "arcs" && <ArcsPanel arcs={data.arcs} />}
-        {tab === "world" && <WorldPanel sections={data.sections} />}
-        {tab === "characters" && <CharactersPanel characters={data.characters} />}
-        {tab === "reveals" && <RevealsPanel reveals={data.reveals} />}
+      {/* Semua panel tetap terpasang (hanya disembunyikan) supaya isian yang belum disimpan tidak hilang saat pindah tab. */}
+      <div className="mx-auto max-w-4xl px-4 pt-6 pb-24 sm:px-6">
+        <div hidden={tab !== "arcs"}>
+          <ArcsPanel arcs={data.arcs} />
+        </div>
+        <div hidden={tab !== "world"}>
+          <WorldPanel sections={data.sections} />
+        </div>
+        <div hidden={tab !== "characters"}>
+          <CharactersPanel characters={data.characters} />
+        </div>
+        <div hidden={tab !== "reveals"}>
+          <RevealsPanel reveals={data.reveals} />
+        </div>
       </div>
+      {unsaved > 0 && (
+        <p
+          role="status"
+          className="fixed inset-x-0 bottom-0 z-10 border-t border-amber-900/60 bg-amber-950/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-center text-xs text-amber-200"
+        >
+          {unsaved} bagian belum disimpan. Tekan tombol Simpan hijau di kartunya.
+        </p>
+      )}
     </main>
   );
 }

@@ -14,8 +14,18 @@ export const metadata = {
 
 const STATUS_LABEL = { PLANNED: "Rencana", IN_PROGRESS: "Sedang ditulis", DONE: "Selesai" } as const;
 
-export default async function WorkspacePage() {
+type Filter = "all" | "open" | "memory";
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "Semua" },
+  { key: "open", label: "Belum final" },
+  { key: "memory", label: "Perlu memori" },
+];
+
+export default async function WorkspacePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!(await isAuthenticated())) redirect("/login");
+  const params = await searchParams;
+  const query = (typeof params.q === "string" ? params.q : "").trim().toLowerCase();
+  const filter: Filter = params.f === "open" || params.f === "memory" ? params.f : "all";
   const tree = await getStoryTree();
 
   if (!tree) {
@@ -34,6 +44,21 @@ export default async function WorkspacePage() {
   }
   const subArcOptions = await getSubArcOptions(tree.project.id);
 
+  type Ch = (typeof tree.arcs)[number]["subArcs"][number]["chapters"][number];
+  const matches = (c: Ch) =>
+    (!query || c.title.toLowerCase().includes(query)) &&
+    (filter === "all" || (filter === "open" ? c.step !== "FINAL" : c.needsMemory));
+  const filtering = Boolean(query) || filter !== "all";
+  const all = tree.arcs.flatMap((a) => a.subArcs.flatMap((sa) => sa.chapters));
+  // Chapter yang terakhir diubah: tempat melanjutkan menulis.
+  const latest = [...all, ...tree.unassigned].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+  const stats = (chs: Ch[]) => ({
+    finals: chs.filter((c) => c.step === "FINAL").length,
+    total: chs.length,
+    words: chs.reduce((n, c) => n + c.words, 0),
+  });
+  const words = (n: number) => `${n.toLocaleString("id-ID")} kata`;
+
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-200">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur sm:px-6">
@@ -45,6 +70,10 @@ export default async function WorkspacePage() {
           <Link href="/lore" className="text-zinc-400 hover:text-emerald-400">
             Lore
           </Link>
+          {/* Unduh semua chapter final; <a> biasa supaya browser menyimpan file. */}
+          <a href="/api/export?format=txt" className="text-zinc-400 hover:text-emerald-400" title="Unduh semua chapter final (.txt)">
+            Unduh naskah
+          </a>
           <form action={logout}>
             <button className="text-zinc-500 hover:text-zinc-300">Keluar</button>
           </form>
@@ -52,6 +81,44 @@ export default async function WorkspacePage() {
       </header>
 
       <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6">
+        {latest && (
+          <Link
+            href={`/workspace/chapter/${latest.id}`}
+            prefetch={false}
+            className="flex items-center gap-3 rounded-xl border border-emerald-900/70 bg-emerald-950/20 p-4 hover:bg-emerald-950/40"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-xs uppercase tracking-wider text-emerald-500">Lanjutkan menulis</p>
+              <p className="truncate font-semibold text-zinc-100">{latest.title}</p>
+            </div>
+            <StepBadge step={latest.step} />
+            <span className="text-sm text-emerald-400">Buka →</span>
+          </Link>
+        )}
+
+        <form className="flex flex-wrap items-center gap-2" role="search">
+          <input
+            name="q"
+            defaultValue={query}
+            placeholder="Cari judul chapter…"
+            className="min-h-10 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-sm outline-none focus:border-emerald-700"
+            aria-label="Cari judul chapter"
+          />
+          {filter !== "all" && <input type="hidden" name="f" value={filter} />}
+          <div className="flex gap-1">
+            {FILTERS.map((f) => (
+              <Link
+                key={f.key}
+                href={`/workspace?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(f.key !== "all" ? { f: f.key } : {}) })}`}
+                className={`flex min-h-10 items-center rounded-full px-3 text-xs sm:min-h-8 ${
+                  filter === f.key ? "bg-emerald-700 text-white" : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800"
+                }`}
+              >
+                {f.label}
+              </Link>
+            ))}
+          </div>
+        </form>
         {tree.unassigned.length > 0 && (
           <section className="rounded-xl border border-amber-900/60 bg-amber-950/20 p-4">
             <h2 className="mb-1 font-semibold text-amber-400">Chapter belum ditempatkan</h2>
@@ -74,7 +141,7 @@ export default async function WorkspacePage() {
         {tree.arcs.map((arc) => (
           <details
             key={arc.id}
-            open={arc.status === "IN_PROGRESS"}
+            open={filtering || arc.status === "IN_PROGRESS"}
             className="group rounded-xl border border-zinc-800 bg-zinc-900/60"
           >
             <summary className="flex cursor-pointer list-none items-start gap-3 p-4">
@@ -85,7 +152,17 @@ export default async function WorkspacePage() {
                 <h2 className="font-semibold text-zinc-100">{arc.title}</h2>
                 <p className="text-sm text-zinc-500">{arc.summary}</p>
               </div>
-              <span className="text-xs text-zinc-500">{STATUS_LABEL[arc.status]}</span>
+              <span className="flex flex-col items-end gap-1 text-xs text-zinc-500">
+                {STATUS_LABEL[arc.status]}
+                {(() => {
+                  const st = stats(arc.subArcs.flatMap((sa) => sa.chapters));
+                  return st.total ? (
+                    <span className="text-zinc-400">
+                      {st.finals}/{st.total} final · {words(st.words)}
+                    </span>
+                  ) : null;
+                })()}
+              </span>
             </summary>
 
             <div className="space-y-3 border-t border-zinc-800 p-4">
@@ -106,12 +183,23 @@ export default async function WorkspacePage() {
                         {arc.order}.{sa.order} {sa.title}
                       </h3>
                       <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">{sa.goal}</p>
+                      {sa.chapters.length > 0 && (
+                        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-zinc-500">
+                          <span className="h-1 w-24 overflow-hidden rounded-full bg-zinc-800">
+                            <span
+                              className="block h-full bg-emerald-600"
+                              style={{ width: `${(stats(sa.chapters).finals / sa.chapters.length) * 100}%` }}
+                            />
+                          </span>
+                          {stats(sa.chapters).finals}/{sa.chapters.length} final
+                        </div>
+                      )}
                     </div>
                     <NewChapterButton subArcId={sa.id} />
                   </div>
-                  {sa.chapters.length > 0 && (
+                  {sa.chapters.some(matches) && (
                     <ul className="mt-3 space-y-1">
-                      {sa.chapters.map((c, i) => (
+                      {sa.chapters.map((c, i) => !matches(c) ? null : (
                         <li key={c.id} className="flex items-center gap-1">
                           <Link
                             href={`/workspace/chapter/${c.id}`}
@@ -119,9 +207,15 @@ export default async function WorkspacePage() {
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-zinc-800"
                           >
                             <span className="truncate">{c.title}</span>
-                            <StepBadge step={c.step} />
+                            <span className="flex shrink-0 items-center gap-2">
+                              {c.needsMemory && (
+                                <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">Perlu memori</span>
+                              )}
+                              {c.words > 0 && <span className="hidden text-[11px] text-zinc-500 sm:inline">{words(c.words)}</span>}
+                              <StepBadge step={c.step} />
+                            </span>
                           </Link>
-                          {sa.chapters.length > 1 && (
+                          {sa.chapters.length > 1 && !filtering && (
                             <MoveChapterButtons chapterId={c.id} first={i === 0} last={i === sa.chapters.length - 1} />
                           )}
                         </li>

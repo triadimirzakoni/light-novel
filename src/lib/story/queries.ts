@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/db";
 import { getStoryContext, toAbilities } from "./context";
 import { STAGES, type StageKey } from "./stages";
+import { countWords } from "@/lib/text";
 import {
   REVIEW_CATEGORIES,
   type BeatInputKey,
@@ -33,7 +34,7 @@ export async function getStoryTree() {
           include: {
             chapters: {
               orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-              select: { id: true, title: true, step: true, updatedAt: true },
+              select: { id: true, title: true, step: true, updatedAt: true, proseContent: true, memory: { select: { chapterId: true } } },
             },
           },
         },
@@ -45,7 +46,19 @@ export async function getStoryTree() {
       select: { id: true, title: true, step: true, updatedAt: true },
     }),
   ]);
-  return { project, arcs, unassigned };
+  // Prosa hanya dipakai untuk menghitung kata di server; yang dikirim ke halaman cuma angkanya.
+  const shaped = arcs.map((arc) => ({
+    ...arc,
+    subArcs: arc.subArcs.map((sa) => ({
+      ...sa,
+      chapters: sa.chapters.map(({ proseContent, memory, ...c }) => ({
+        ...c,
+        words: countWords(proseContent),
+        needsMemory: c.step === "FINAL" && !memory,
+      })),
+    })),
+  }));
+  return { project, arcs: shaped, unassigned };
 }
 
 export async function getSubArcOptions(projectId: string): Promise<SubArcOption[]> {

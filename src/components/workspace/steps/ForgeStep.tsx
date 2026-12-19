@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { streamBeat } from "@/lib/ai/api-client";
 import { countWords, htmlToText, validateForgeStream } from "@/lib/text";
+import { lengthStatus } from "@/lib/story/length";
 import type { BeatDTO } from "@/lib/story/types";
 import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
 import { ProseView } from "../ProseEditor";
@@ -118,6 +119,7 @@ export function ForgeStep({
             {staleBeats.has(i) && (
               <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">Perlu Forge ulang</span>
             )}
+            {b.forged && <span className="text-[11px] text-zinc-500">{countWords(b.forged)} kata</span>}
             {!locked && b.content.trim() && (
               <button
                 onClick={() => run([i])}
@@ -146,7 +148,9 @@ export function ForgeStep({
       ))}
 
       <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-zinc-500">{countWords(prose)} kata di chapter</span>
+        <span className={`text-xs ${lengthStatus(countWords(prose)).tone === "ok" ? "text-emerald-400" : "text-zinc-500"}`}>
+          {lengthStatus(countWords(prose)).text}
+        </span>
         <button
           onClick={onNext}
           disabled={busy || !prose.trim()}

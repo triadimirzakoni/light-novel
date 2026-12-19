@@ -36,6 +36,8 @@ import { AuthorStep } from "./steps/AuthorStep";
 import { FinalStep, type FinalDetection } from "./steps/FinalStep";
 import { SuggestPanel } from "./SuggestPanel";
 import { AutopilotPanel, type AutopilotHandle } from "./AutopilotPanel";
+import { VersionHistory } from "./VersionHistory";
+import { PublishPanel } from "./PublishPanel";
 
 type Tab = "plan" | "forge" | "review" | "revise" | "author" | "final";
 
@@ -560,6 +562,18 @@ export default function ChapterWorkspace({
             onDetected={setFinalDetection}
             onFinalize={onFinalize}
             onReopen={onReopen}
+          />
+        )}
+
+        {tab === "final" && <PublishPanel title={title} prose={prose} />}
+
+        {(tab === "author" || tab === "final" || tab === "revise") && (
+          <VersionHistory
+            chapterId={id}
+            locked={locked}
+            disabled={autopilotRunning}
+            beforeRestore={flushAll}
+            onRestored={(html) => setProse(html)}
           />
         )}
 

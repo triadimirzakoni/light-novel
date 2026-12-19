@@ -142,3 +142,18 @@ export function validateRevisionStream(
     ? { ok: true, html, words, warning: `${warnings.join(" ")} Periksa di mode bandingkan.` }
     : { ok: true, html, words };
 }
+
+/** Teks polos siap tempel ke Webnovel: judul, lalu paragraf dipisah baris kosong. */
+export function toPublishText(title: string, html: string): string {
+  return `${title.trim()}\n\n${htmlToText(html)}\n`;
+}
+
+/** Sisa yang tidak boleh ikut terbit (baris POV, penanda AI, tag). */
+export function publishProblems(text: string): string[] {
+  const problems: string[] = [];
+  if (/^\s*POV:/im.test(text)) problems.push('Ada baris "POV:" di teks.');
+  if (text.includes("[[CHANGES]]") || text.includes("[ERROR:")) problems.push("Ada penanda AI ([[CHANGES]] atau [ERROR]) di teks.");
+  if (/<\/?[a-z][^>]*>/i.test(text)) problems.push("Ada sisa tag HTML di teks.");
+  if (/\[(SCENE|POV|NEW BEAT|LATER SCENES)/i.test(text)) problems.push("Ada instruksi AI yang ikut tertulis.");
+  return problems;
+}

@@ -46,12 +46,16 @@ export function streamRevision(
   return streamFrom("/api/ai/revise", args, onChunk, "menghubungi The Editors Panel");
 }
 
-export async function requestReview(prose: string, chapterId: string): Promise<{ notes?: ReviewNote[]; error?: string }> {
+export async function requestReview(
+  prose: string,
+  chapterId: string,
+  rejected: string[] = [],
+): Promise<{ notes?: ReviewNote[]; error?: string }> {
   try {
     const res = await fetch("/api/ai/review", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prose, chapterId }),
+      body: JSON.stringify({ prose, chapterId, rejected }),
     });
     if (res.status === 401) {
       window.location.href = "/login";

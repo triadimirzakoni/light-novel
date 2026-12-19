@@ -154,7 +154,14 @@ export function FinalStep({
               <ArrowLeft size={14} /> Kembali ke Peta Cerita
             </Link>
             <button
-              onClick={() => act(onReopen)}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Buka lagi chapter ini? Selama belum difinalkan ulang, chapter final sesudahnya tidak lagi melihat perubahan tahap tokoh dan rahasia dari chapter ini. Versi final tetap tersimpan di riwayat.",
+                  )
+                )
+                  void act(onReopen);
+              }}
               disabled={busy}
               className="flex items-center gap-1 rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
             >
@@ -325,6 +332,27 @@ function MemoryPanel({ chapterId, initial }: { chapterId: string; initial: { sum
     }
   };
 
+  const togglePin = async (index: number) => {
+    if (!memory) return;
+    const list = memory.facts.map((f, i) => {
+      if (i !== index) return f;
+      return /^\s*\[PERMANEN\]/i.test(f)
+        ? f.replace(/^\s*\[PERMANEN\]\s*/i, "")
+        : `[PERMANEN] ${f.replace(/^\s*\[[^\]]+\]\s*/, "")}`;
+    });
+    setBusy(true);
+    setError(null);
+    try {
+      await updateMemory(chapterId, memory.summary, list);
+      setMemory({ ...memory, facts: list });
+      setFacts(list.join("\n"));
+    } catch {
+      setError("Gagal menyimpan memori.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async () => {
     setBusy(true);
     const list = facts.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -357,9 +385,22 @@ function MemoryPanel({ chapterId, initial }: { chapterId: string; initial: { sum
           <p className="text-zinc-300">{memory.summary}</p>
           {memory.facts.length > 0 && (
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-zinc-400">
-              {memory.facts.map((f, i) => (
-                <li key={i}>{f}</li>
-              ))}
+              {memory.facts.map((f, i) => {
+                const pinned = /^\s*\[PERMANEN\]/i.test(f);
+                return (
+                  <li key={i} className={pinned ? "text-amber-200" : undefined}>
+                    {f}{" "}
+                    <button
+                      onClick={() => void togglePin(i)}
+                      disabled={busy}
+                      className="text-[11px] text-sky-400 hover:text-sky-300 disabled:opacity-40"
+                      title={pinned ? "Lepas: fakta ini boleh hilang di chapter-chapter berikutnya" : "Sematkan: fakta ini selalu dibawa sampai akhir cerita"}
+                    >
+                      {pinned ? "lepas" : "sematkan"}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </>

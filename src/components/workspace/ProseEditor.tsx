@@ -53,7 +53,7 @@ export function ProseEditor({
   return (
     <div>
       {editable && (
-        <div className="sticky top-[5.5rem] z-[5] mb-2 flex gap-1 rounded-md bg-zinc-900/95 py-1 backdrop-blur">
+        <div className="sticky top-[var(--chapter-header-h,5.5rem)] z-[5] mb-2 flex gap-1 rounded-md bg-zinc-900/95 py-1 backdrop-blur">
           <button
             type="button"
             onClick={() => editor?.chain().focus().toggleBold().run()}

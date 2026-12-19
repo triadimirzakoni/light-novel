@@ -18,6 +18,7 @@ import {
   buildArcPlanContext,
   buildLoreContext,
   getPreviousChapters,
+  LoreUnavailableError,
   getPreviousChapterTail,
   getStoryContext,
 } from "@/lib/story/context";
@@ -56,6 +57,12 @@ function getClient() {
 const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3-flash-preview"];
 
 /** Error sementara dari Gemini (penuh, limit, gangguan server) yang layak dicoba ulang. */
+/** Pesan error untuk penulis: error database ditampilkan apa adanya, sisanya pesan umum. */
+export function aiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof LoreUnavailableError) return error.message;
+  return isTransientAIError(error) ? "Gemini sedang penuh. Tunggu 1-2 menit lalu coba lagi." : fallback;
+}
+
 export function isTransientAIError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
   return /\[(429|500|502|503|504)\b|overloaded|unavailable|RESOURCE_EXHAUSTED|high demand/i.test(msg);
@@ -117,7 +124,8 @@ function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
       } catch (error) {
         if (!cancelled) {
           console.error(errorMessage, error);
-          controller.enqueue(encoder.encode(`\n\n[ERROR: ${errorMessage}]`));
+          const shown = error instanceof LoreUnavailableError ? error.message : errorMessage;
+          controller.enqueue(encoder.encode(`\n\n[ERROR: ${shown}]`));
         }
       } finally {
         if (!cancelled) controller.close();
@@ -148,7 +156,7 @@ function positionBlock(position?: ScenePosition): string {
   }
   if (position.index === 1) {
     lines.push(
-      "This scene OPENS the chapter: start inside an action, a sound or a physical sensation within the first two sentences. No weather report, no recap of the previous chapter, no scene-setting paragraph first.",
+      "This scene OPENS the chapter: start inside an action, a sound or a physical sensation within the first two sentences. No weather report, no recap of the previous chapter, no scene-setting paragraph first. Do not change the chronological order of the author's events to achieve this.",
     );
   }
   if (position.upcoming.length) {
@@ -159,17 +167,33 @@ function positionBlock(position?: ScenePosition): string {
     );
   } else {
     lines.push(
-      "This is the FINAL scene of the chapter: end on an unanswered question or a concrete threat the reader must turn the page for (an action, a sound, a line of dialogue). Never end on a summary, a reflection or a moment of safety.",
+      "This is the FINAL scene of the chapter: end on the least resolved moment of the author's input (an action, a sound, a line of dialogue) so the reader wants the next chapter. If the input already ends on a question or threat, land on it hard. Never invent a new threat or event that is not in the input. Never end on a summary or a reflection.",
     );
   }
   return lines.join("\n") + "\n\n---\n\n";
 }
 
 /** Baris "POV: <nama>" di awal adegan (dari usulan AI atau ditulis penulis) jadi aturan POV eksplisit. */
-export function povBlock(draft: string): string {
-  const name = draft.match(/^\s*POV:\s*([^.\n]{1,60})/i)?.[1]?.trim();
-  if (!name) return "";
-  return `[POV CHARACTER OF THIS SCENE]: ${name}. Write in close third person through ${name} only. The narrator knows only what ${name} has seen, heard or been told; everyone else is shown from the outside.\n\n`;
+const POV_LINE = /^\s*POV:[ \t]*([^\n]{1,80})\n?/i;
+
+/** Pisahkan baris "POV: <nama>" dari draf: nama jadi aturan POV, barisnya tidak ikut dikirim sebagai isi adegan. */
+export function splitPov(draft: string): { pov: string; draft: string } {
+  const m = draft.match(POV_LINE);
+  if (!m) return { pov: "", draft };
+  // "POV: Kael. Kael lari…" (satu baris): nama = sebelum titik pertama yang diikuti spasi.
+  // Gelar seperti "Dr. Voss" tidak dipotong: hanya dipisah bila sisa baris berupa kalimat (3+ kata).
+  const line = m[1].trim();
+  const cut = line.search(/\.\s/);
+  const after = cut > 0 ? line.slice(cut + 1).trim() : "";
+  const split = after.split(/\s+/).length >= 3;
+  const name = (split ? line.slice(0, cut) : line).replace(/\.$/, "").trim();
+  const rest = split ? after : "";
+  return { pov: name, draft: (rest ? rest + "\n" : "") + draft.slice(m[0].length) };
+}
+
+export function povBlock(pov: string): string {
+  if (!pov) return "";
+  return `[POV CHARACTER OF THIS SCENE]: ${pov}. Write in close third person through ${pov} only. The narrator knows only what ${pov} has seen, heard or been told; everyone else is shown from the outside. Never write the word "POV" or this instruction in the prose.\n\n`;
 }
 
 export function streamProse(
@@ -193,7 +217,8 @@ export function streamProse(
     // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang.
     // Adegan pertama sebuah chapter menyambung dari akhir chapter sebelumnya.
     const context = previousProse.trim() || (chapterId ? await getPreviousChapterTail(chapterId) : "");
-    const beat = `${positionBlock(position)}${povBlock(draft)}${BEAT_HEADERS[input]}:\n${draft}`;
+    const scene = splitPov(draft);
+    const beat = `${positionBlock(position)}${povBlock(scene.pov)}${BEAT_HEADERS[input]}:\n${scene.draft}`;
     const finalPrompt = context.trim()
       ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${beat}`
       : beat;
@@ -264,7 +289,7 @@ function normalizeNotes(raw: unknown): ReviewNote[] {
       : Array.isArray(raw)
         ? raw
         : [];
-  return list.slice(0, 12).flatMap((n): ReviewNote[] => {
+  return list.slice(0, 10).flatMap((n): ReviewNote[] => {
     if (!n || typeof n !== "object") return [];
     const o = n as Record<string, unknown>;
     if (typeof o.issue !== "string" || !o.issue.trim()) return [];

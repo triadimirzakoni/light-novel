@@ -1,5 +1,5 @@
 // src/app/api/ai/suggest/route.ts
-import { isTransientAIError, suggestBeats } from "@/lib/ai/gemini-server";
+import { aiErrorMessage, suggestBeats } from "@/lib/ai/gemini-server";
 import { optionalId, readBody } from "../_shared";
 
 // Panggilan Gemini bisa lama (chapter panjang, Gemini penuh): beri batas 5 menit, bukan bawaan platform.
@@ -14,6 +14,6 @@ export async function POST(request: Request) {
     return Response.json({ options: await suggestBeats(chapterId, body.guidance) });
   } catch (error) {
     console.error("Gagal membuat usulan:", error);
-    return Response.json({ error: isTransientAIError(error) ? "Gemini sedang penuh. Tunggu 1-2 menit lalu coba lagi." : "Usulan AI gagal. Coba lagi." }, { status: 502 });
+    return Response.json({ error: aiErrorMessage(error, "Usulan AI gagal. Coba lagi.") }, { status: 502 });
   }
 }

@@ -51,6 +51,25 @@ const TABS: { key: Tab; label: string }[] = [
 const STEP_ORDER: ChapterStepKey[] = ["PLAN", "DRAFT", "FORGED", "AI_REVIEWED", "AI_REVISED", "AUTHOR_REVIEW", "FINAL"];
 const after = (a: ChapterStepKey, b: ChapterStepKey) => STEP_ORDER.indexOf(a) > STEP_ORDER.indexOf(b);
 
+/** Langkah yang perlu dikerjakan berikutnya (beda dengan tab pembuka: Rencana berisi -> Forge, Review Kamu -> Final). */
+function nextTabForStep(step: ChapterStepKey, hasPlan: boolean): Tab | null {
+  switch (step) {
+    case "PLAN":
+    case "DRAFT":
+      return hasPlan ? "forge" : "plan";
+    case "FORGED":
+      return "review";
+    case "AI_REVIEWED":
+      return "revise";
+    case "AI_REVISED":
+      return "author";
+    case "AUTHOR_REVIEW":
+      return "final";
+    case "FINAL":
+      return null;
+  }
+}
+
 function tabForStep(step: ChapterStepKey): Tab {
   switch (step) {
     case "PLAN":
@@ -127,16 +146,45 @@ export default function ChapterWorkspace({
   const reviewStale = Boolean(
     review?.notes.some((n) => n.quote && !paragraphs.some((p) => p.startsWith(n.quote!.slice(0, 40)))),
   );
-  const nextTab: Tab | null = locked ? null : tabForStep(step);
+  const hasPlan = beats.some((b) => b.content.trim());
+  const nextTab = nextTabForStep(step, hasPlan);
   const tabState = (t: Tab): "done" | "next" | "stale" | "todo" => {
-    if ((t === "forge" || t === "plan") && staleBeats.size > 0) return "stale";
+    if (t === "forge" && staleBeats.size > 0) return "stale";
     if (t === "review" && reviewStale && !after(step, "AI_REVISED")) return "stale";
     if (t === nextTab) return "next";
+    if (t === "plan" && hasPlan) return "done";
     const doneAt = TAB_DONE_AT[t];
     if (step === doneAt || after(step, doneAt)) return t === "review" && !review ? "todo" : "done";
     return "todo";
   };
   const [titleError, setTitleError] = useState(false);
+
+  // Sembunyikan bar bawah saat penulis mengetik (di HP keyboard sudah memakan layar).
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const isField = (el: EventTarget | null) =>
+      el instanceof HTMLElement && (el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type === "text"));
+    const onIn = (e: FocusEvent) => isField(e.target) && setTyping(true);
+    const onOut = (e: FocusEvent) => isField(e.target) && setTyping(false);
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+    };
+  }, []);
+
+  // Toolbar editor menempel tepat di bawah header, berapa pun tinggi header (tab, pesan error judul).
+  const mainRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = headerRef.current;
+    const main = mainRef.current;
+    if (!header || !main) return;
+    const ro = new ResizeObserver(() => main.style.setProperty("--chapter-header-h", `${header.offsetHeight + 8}px`));
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!autopilotRunning) return;
@@ -285,8 +333,8 @@ export default function ChapterWorkspace({
   };
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-200">
-      <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur">
+    <main ref={mainRef} className="min-h-screen bg-zinc-950 text-zinc-200">
+      <header ref={headerRef} className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
           <Link href="/workspace" className="text-zinc-400 hover:text-emerald-400" aria-label="Kembali ke peta cerita">
             <ArrowLeft size={18} />
@@ -312,7 +360,20 @@ export default function ChapterWorkspace({
               className="w-full bg-transparent font-semibold text-zinc-100 outline-none disabled:opacity-70"
               aria-label="Judul chapter"
             />
-            {titleError && <p className="text-[11px] text-red-400">Judul gagal disimpan. Klik judul lalu tekan Enter untuk coba lagi.</p>}
+            {titleError && (
+              <p role="alert" className="flex items-center gap-2 text-xs text-red-400">
+                Judul gagal disimpan.
+                <button
+                  onClick={() => {
+                    setTitleError(false);
+                    renameChapter(id, title).catch(() => setTitleError(true));
+                  }}
+                  className="underline hover:text-red-300"
+                >
+                  Coba lagi
+                </button>
+              </p>
+            )}
           </div>
           {saveStatus === "error" ? (
             <button
@@ -336,6 +397,7 @@ export default function ChapterWorkspace({
                 }}
                 onClick={() => goTo(t.key)}
                 disabled={autopilotRunning}
+                aria-current={tab === t.key ? "step" : undefined}
                 title={state === "stale" ? "Perlu diulang: isinya berubah" : state === "next" ? "Langkah berikutnya" : undefined}
                 className={`flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 ${
                   tab === t.key
@@ -346,15 +408,20 @@ export default function ChapterWorkspace({
                 }`}
               >
                 {state === "done" && <Check size={12} className={tab === t.key ? "text-white" : "text-emerald-500"} />}
-                {state === "stale" && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-label="perlu diulang" />}
+                {state === "stale" && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />}
                 {i + 1}. {t.label}
+                {state !== "todo" && (
+                  <span className="sr-only">
+                    {state === "done" ? " (selesai)" : state === "next" ? " (berikutnya)" : " (perlu diulang)"}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
       </header>
 
-      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-5 pb-24 sm:px-6 sm:pb-5">
+      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
         {!chapter.subArc && (
           <div className="flex flex-col gap-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm sm:flex-row sm:items-center">
             <span className="flex-1 text-amber-300">Chapter ini belum masuk sub-arc. AI tidak tahu posisinya di cerita.</span>
@@ -367,11 +434,11 @@ export default function ChapterWorkspace({
             Buka chapter itu, lalu tekan &quot;Buat memori&quot; di tab Final.
           </p>
         )}
-        <p className="text-xs text-zinc-500">Status: {STEP_LABEL[step]}</p>
+        <p className="hidden text-xs text-zinc-500 sm:block">Status: {STEP_LABEL[step]}</p>
 
-        {!autopilotRunning && nextTab !== null && nextTab !== tab && tab !== "final" && (
+        {!autopilotRunning && !typing && nextTab !== null && nextTab !== tab && (
           // Di HP menempel di bawah layar (dekat jempol); di layar lebar jadi baris biasa.
-          <div className="fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-zinc-800 bg-zinc-950/95 px-4 py-2.5 backdrop-blur sm:static sm:rounded-lg sm:border sm:bg-zinc-900/40 sm:px-3 sm:py-2">
+          <div className="fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-zinc-800 bg-zinc-950/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:rounded-lg sm:border sm:bg-zinc-900/40 sm:px-3 sm:py-2">
             <span className="min-w-0 flex-1 truncate text-xs text-zinc-400">
               Berikutnya: <span className="text-zinc-200">{TABS.find((t) => t.key === nextTab)?.label}</span>
             </span>
@@ -498,7 +565,7 @@ export default function ChapterWorkspace({
 
         {/* Tombol hapus di bawah halaman, jauh dari tab dan status simpan, supaya tidak tersentuh di HP. */}
         {locked ? (
-          <p className="border-t border-zinc-900 pt-6 text-xs text-zinc-600">Chapter final tidak bisa dihapus. Buka lagi dulu bila memang ingin menghapusnya.</p>
+          <p className="border-t border-zinc-900 pt-6 text-xs text-zinc-400">Chapter final tidak bisa dihapus. Buka lagi dulu bila memang ingin menghapusnya.</p>
         ) : (
         <div className="border-t border-zinc-900 pt-6">
           <button

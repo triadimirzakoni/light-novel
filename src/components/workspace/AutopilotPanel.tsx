@@ -199,13 +199,14 @@ export function AutopilotPanel({
       }
 
       // 3. Cek temuan berat & jalankan maksimal 1x Revisi AI (Pilihan B).
-      const heavyNotes = reviewed.notes.filter((n) => n.severity === "high" && HEAVY_CATEGORIES.has(n.category));
-      const highCount = reviewed.notes.filter((n) => n.severity === "high").length;
-      const hasHeavy = heavyNotes.length > 0 || highCount >= 3;
       // Autopilot hanya merevisi masalah cerita (lore, kontinuitas, POV, karakter).
       // Catatan gaya (PACING/PROSE) tetap tercentang untuk penulis, tidak diterapkan otomatis.
       const autoNotes = reviewed.notes.filter((n) => n.selected && AUTO_REVISE_CATEGORIES.includes(n.category));
       const styleCount = reviewed.notes.filter((n) => n.selected && !AUTO_REVISE_CATEGORIES.includes(n.category)).length;
+      // Peringatan "berat" hanya dari masalah cerita, bukan dari catatan gaya.
+      const heavyNotes = autoNotes.filter((n) => n.severity === "high" && HEAVY_CATEGORIES.has(n.category));
+      const highCount = autoNotes.filter((n) => n.severity === "high").length;
+      const hasHeavy = heavyNotes.length > 0 || highCount >= 3;
       const hasImportant = autoNotes.some((n) => n.severity === "high" || n.severity === "medium");
       const notes = buildRevisionNotes({ ...reviewed, notes: autoNotes });
       if (styleCount) push(`${styleCount} catatan gaya bahasa/pacing disisakan untuk kamu putuskan sendiri.`, "info");
@@ -213,7 +214,7 @@ export function AutopilotPanel({
       const warnings: string[] = [];
       if (hasHeavy) {
         warnings.push(
-          `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
+          `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas/Bocor POV)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
         );
       }
 

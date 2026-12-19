@@ -91,12 +91,14 @@ export function changedParagraphRatio(beforeHtml: string, afterHtml: string): nu
   const norm = (p: string) => p.replace(/\s+/g, " ").trim();
   const before = new Set(htmlToParagraphs(beforeHtml).map(norm));
   const after = htmlToParagraphs(afterHtml).map(norm);
-  if (!after.length) return 0;
+  // Chapter sangat pendek: memecah satu paragraf saja sudah terlihat "banyak berubah".
+  if (after.length < MIN_PARAGRAPHS_FOR_GUARD) return 0;
   return after.filter((p) => !before.has(p)).length / after.length;
 }
 
 /** Revisi terarah dengan sedikit catatan seharusnya tidak mengubah sebagian besar paragraf. */
 const FEW_NOTES = 5;
+const MIN_PARAGRAPHS_FOR_GUARD = 8;
 const MAX_CHANGED_FOR_FEW_NOTES = 0.35;
 
 export function validateRevisionStream(
@@ -112,6 +114,7 @@ export function validateRevisionStream(
   if (words === 0) {
     return { ok: false, error: "Hasil revisi kosong. Prosa lama tidak diubah." };
   }
+  const warnings: string[] = [];
   const origWords = countWords(originalHtml);
   if (origWords > 0) {
     const ratio = words / origWords;
@@ -124,24 +127,18 @@ export function validateRevisionStream(
     }
     if (ratio < 0.75) {
       const pct = Math.round((1 - ratio) * 100);
-      return {
-        ok: true,
-        html,
-        words,
-        warning: `Hasil revisi menyusut ${pct}% (${words} dari ${origWords} kata). Periksa di mode bandingkan.`,
-      };
+      warnings.push(`Hasil revisi menyusut ${pct}% (${words} dari ${origWords} kata).`);
     }
   }
   if (noteCount > 0 && noteCount <= FEW_NOTES) {
     const changed = changedParagraphRatio(originalHtml, html);
     if (changed > MAX_CHANGED_FOR_FEW_NOTES) {
-      return {
-        ok: true,
-        html,
-        words,
-        warning: `Revisi mengubah ${Math.round(changed * 100)}% paragraf padahal hanya ada ${noteCount} catatan. Gaya tulisanmu mungkin ikut berubah; periksa di mode bandingkan.`,
-      };
+      warnings.push(
+        `Revisi mengubah ${Math.round(changed * 100)}% paragraf padahal hanya ada ${noteCount} catatan; gaya tulisanmu mungkin ikut berubah.`,
+      );
     }
   }
-  return { ok: true, html, words };
+  return warnings.length
+    ? { ok: true, html, words, warning: `${warnings.join(" ")} Periksa di mode bandingkan.` }
+    : { ok: true, html, words };
 }

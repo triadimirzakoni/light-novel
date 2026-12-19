@@ -213,7 +213,7 @@ export async function finalizeChapter(chapterIdInput: string, changes: StateChan
     });
     await tx.chapterVersion.create({ data: { chapterId, step: "FINAL", content: proseContent } });
     return true;
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
   if (!claimed) return { memory: null, memoryError: null };
   // Memori dibuat setelah status tersimpan; bila AI gagal, chapter tetap final dan memori bisa dibuat ulang.
   const memory = await buildMemory(chapterId).catch((error) => {

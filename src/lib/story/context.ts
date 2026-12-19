@@ -9,9 +9,8 @@ import { STAGES, type StageKey } from "./stages";
 import { htmlToText } from "@/lib/text";
 
 const MAX_STORY_SO_FAR = 15;
-/** Jumlah memori terakhir yang fakta jangka panjangnya ikut dibawa. */
-const CARRY_MEMORIES = 3;
-const CARRY_TAGS = /^\s*\[(JANJI\/KONFLIK|PENGETAHUAN)\]/i;
+/** Jumlah chapter final terbaru yang diperiksa apakah memorinya hilang. */
+const GAP_WINDOW = 3;
 
 type PosKey = [number, number, number, number];
 
@@ -134,20 +133,21 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   const lastMemory = withMemory.at(-1);
   // Fakta kontinuitas = memori terakhir yang ADA (bukan sekadar chapter final terakhir,
   // supaya satu memori yang gagal dibuat tidak mengosongkan kontinuitas)
-  // + janji/konflik dan pengetahuan dari 2 memori sebelumnya (fakta jangka panjang)
   // + catatan penulis di chapter final terakhir.
-  const carried = withMemory
-    .slice(-CARRY_MEMORIES, -1)
-    .flatMap((c) => toStringArray(c.memory?.facts))
-    .filter((f) => CARRY_TAGS.test(f));
+  // Fakta lama yang masih berlaku sudah dibawa sendiri oleh AI memori; membawa fakta dari memori
+  // yang lebih tua akan menghidupkan lagi janji/konflik yang sudah selesai.
+  const gapNote =
+    lastMemory && lastFinal && lastMemory !== lastFinal
+      ? [`(Peringatan: chapter "${lastFinal.title}" belum punya memori; fakta di bawah berasal dari "${lastMemory.title}" dan bisa sudah usang.)`]
+      : [];
   const continuity = [
-    ...carried,
+    ...gapNote,
     ...toStringArray(lastMemory?.memory?.facts),
     ...(lastFinal?.stateChanges.filter((sc) => sc.kind === "NOTE" && sc.note).map((sc) => sc.note!) ?? []),
   ];
   // Chapter final terbaru (maks. 3) yang belum punya memori: diperingatkan ke penulis.
   const memoryGaps = priorFinals
-    .slice(-CARRY_MEMORIES)
+    .slice(-GAP_WINDOW)
     .filter((c) => !c.memory)
     .map((c) => c.title);
 
@@ -184,6 +184,14 @@ export async function getStoryContext(chapterId?: string): Promise<StoryContext>
   };
 }
 
+/** Database tidak bisa dibaca: pesannya aman ditampilkan ke penulis apa adanya. */
+export class LoreUnavailableError extends Error {
+  constructor() {
+    super("Database cerita tidak bisa dibaca, jadi AI tidak dijalankan (konteksnya tidak lengkap). Coba lagi sebentar.");
+    this.name = "LoreUnavailableError";
+  }
+}
+
 /**
  * Teks lore siap pakai untuk AI. Bila database bermasalah, Forge (mode prose) memakai data seed
  * supaya tetap bisa menulis; mode lain (review, revisi, memori, usulan) GAGAL dengan pesan jelas,
@@ -196,7 +204,7 @@ export async function buildLoreContext(mode: LoreMode, chapterId?: string): Prom
   } catch (error) {
     if (mode !== "prose") {
       console.error("Gagal membaca lore dari database:", error);
-      throw new Error("Database tidak bisa dibaca, jadi konteks cerita tidak lengkap. Coba lagi sebentar.");
+      throw new LoreUnavailableError();
     }
     console.error("Gagal membaca lore dari database, memakai data seed:", error);
     ctx = seedStoryContext();

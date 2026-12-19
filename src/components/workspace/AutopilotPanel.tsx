@@ -272,6 +272,7 @@ export function AutopilotPanel({
           })),
           extra: review?.extra ?? "",
           knownNames: review?.knownNames ?? [],
+          ledger: res.ledger,
         };
         await onReviewed(reviewed);
         setReviewState("done");
@@ -336,10 +337,10 @@ export function AutopilotPanel({
       // 4. Pemeriksaan ulang tanpa AI. Bahasa campur dan nama bocor yang masih tersisa ditambal
       //    sekali (hanya paragraf yang ditandai). Total paling banyak 2 Revisi AI.
       const leftover = collectChecks("", finalProse, reviewed).filter(
-        (it) => it.fix && (it.key === "language" || it.key.startsWith("name-")),
+        (it) => it.fix && (it.key === "language" || it.key === "modern" || it.key.startsWith("name-")),
       );
       if (leftover.length && !stopRef.current) {
-        push(`Tambal ${leftover.length} butir yang masih tersisa (bahasa/nama)…`);
+        push(`Tambal ${leftover.length} butir yang masih tersisa (bahasa/nama/kata modern)…`);
         beginStage("Tambal", "biasanya 20-40 detik");
         const res = await requestPatch(finalProse, chapterId, leftover.map((it) => it.fix!));
         const patched = res.edits
@@ -349,8 +350,10 @@ export function AutopilotPanel({
           await onRevised(patched.html, []);
           finalProse = patched.html;
         }
-        const still = collectChecks("", finalProse, reviewed).filter((it) => it.key === "language" || it.key.startsWith("name-"));
-        if (still.length) warnings.push(`${still.length} butir bahasa/nama masih tersisa: lihat kartu "Yang perlu kamu cek".`);
+        const still = collectChecks("", finalProse, reviewed).filter(
+          (it) => it.key === "language" || it.key === "modern" || it.key.startsWith("name-"),
+        );
+        if (still.length) warnings.push(`${still.length} butir bahasa/nama/kata modern masih tersisa: lihat kartu "Yang perlu kamu cek".`);
         settle(
           patched.ok ? "done" : "error",
           patched.ok

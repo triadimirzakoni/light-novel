@@ -67,7 +67,7 @@ export function ReviewStep({
       ...n,
       quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
     }));
-    await onReviewed({ notes, extra: review?.extra ?? "", knownNames: review?.knownNames ?? [] });
+    await onReviewed({ notes, extra: review?.extra ?? "", knownNames: review?.knownNames ?? [], ledger: res.ledger });
   };
 
   const toggle = (i: number) =>

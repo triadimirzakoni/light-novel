@@ -136,6 +136,7 @@ SHOW, DON'T TELL:
 - Characters do not have epiphanies on cue. No one "realizes" the theme of the sub-arc. Decisions come from pressure in the scene (a sound, a wound, something breaking), and they come messy, half-agreed, or for the wrong reasons.
 - Do not resolve everything. Leave at least one question, doubt or unexplained thing open at the end of each option. The last beat ends on a moment, not a conclusion.
 - Avoid stock fantasy phrasing and generic action ("bertarung secara kacau", "berupaya", "dengan dingin", "segera berlari bersama"). Be specific and plain.
+- Objects of the old world are seen through medieval eyes even in the beats: write "kereta besi", "kereta besi panjang", "batu abu-abu berpori", never "bus", "mobil", "aspal" or "beton" (the Forge copies your words).
 - Write the narration of each beat in natural Bahasa Indonesia, with no English words mixed in (not "collarbone", "porous"); character and place names stay as they are. Dialogue inside quotation marks is the one exception: it is English.
 
 - Every option must CHANGE the situation: the pitch ends with "BERUBAH: <what is concretely different at the end of the chapter compared with its start>" (a place reached, a wound taken, a name learned, an alliance broken, a secret glimpsed). An option where the characters end where they started is not allowed.

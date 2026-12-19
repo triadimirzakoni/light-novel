@@ -186,7 +186,7 @@ function toStream(gen: () => AsyncGenerator<string>, errorMessage: string) {
 }
 
 const OUTLINE_HEADER =
-  "[NEW BEAT — OUTLINE ONLY. The author gave a rough outline, usually in Indonesian. Build a complete scene from it: blocking, dialogue in each character's voice, sensory detail. Write everything in English: translate any Indonesian dialogue or phrase from the outline, never copy it. Do NOT add major events beyond the outline]";
+  "[NEW BEAT — OUTLINE ONLY. The author gave a rough outline, usually in Indonesian. Build a complete scene from it: blocking, dialogue in each character's voice, sensory detail. Write everything in English: translate any Indonesian dialogue or phrase from the outline, never copy it. Modern objects in the outline (bus, mobil, aspal) are described the way a medieval POV sees them (iron carriage, grey stone). Do NOT add major events beyond the outline]";
 
 const BEAT_HEADERS: Record<BeatInputKey, string> = {
   DETAIL:

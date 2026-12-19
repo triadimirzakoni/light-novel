@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       reviewChapter(paragraphs, chapterId, rejected),
       chapterId ? getNameLedger(chapterId).catch(() => null) : null,
     ]);
-    return Response.json({ notes: withNameNotes(notes, paragraphs, ledger) });
+    return Response.json({ notes: withNameNotes(notes, paragraphs, ledger), ledger });
   } catch (error) {
     console.error("Gagal review chapter:", error);
     return Response.json({ error: aiErrorMessage(error, "Review AI gagal. Coba lagi.") }, { status: 502 });

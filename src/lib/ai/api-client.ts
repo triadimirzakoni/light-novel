@@ -1,7 +1,7 @@
 // src/lib/ai/api-client.ts
 // Dipakai di browser: memanggil /api/ai/* (server yang memegang API key).
 import type { PatchEdit, PatchItem } from "@/lib/story/patch";
-import type { BeatInputKey, ReviewNote, SuggestionOption } from "@/lib/story/types";
+import type { BeatInputKey, ReviewLedger, ReviewNote, SuggestionOption } from "@/lib/story/types";
 import type { ScenePosition } from "@/lib/story/forgeSource";
 import { httpErrorMessage } from "./errors";
 
@@ -76,7 +76,7 @@ export async function requestReview(
   prose: string,
   chapterId: string,
   rejected: string[] = [],
-): Promise<{ notes?: ReviewNote[]; error?: string }> {
+): Promise<{ notes?: ReviewNote[]; ledger?: ReviewLedger; error?: string }> {
   try {
     const res = await fetch("/api/ai/review", {
       method: "POST",
@@ -89,7 +89,7 @@ export async function requestReview(
     }
     if (!res.ok) return { error: await errorFrom(res, "Review AI") };
     const data = await res.json();
-    return { notes: data.notes as ReviewNote[] };
+    return { notes: data.notes as ReviewNote[], ledger: (data.ledger ?? undefined) as ReviewLedger | undefined };
   } catch {
     return { error: OFFLINE };
   }

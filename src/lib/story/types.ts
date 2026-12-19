@@ -39,6 +39,16 @@ export type ReviewState = {
   extra: string;
   /** Nama yang menurut penulis sudah dikenal tokoh POV di chapter ini (tidak ditandai bocor lagi). */
   knownNames?: string[];
+  /** Buku nama POV saat Review (untuk memeriksa ulang bocor nama setelah revisi). */
+  ledger?: ReviewLedger;
+};
+
+export type ReviewLedger = {
+  pov: string;
+  names: string[];
+  /** Dikenal sebelum chapter ini dimulai. */
+  known: string[];
+  labels: Record<string, string | null>;
 };
 
 export type StateChangeDTO = {

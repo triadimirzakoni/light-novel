@@ -10,6 +10,7 @@ import type {
   ChapterStepKey,
   FinalSuggestion,
   MemoryDTO,
+  ReviewLedger,
   ReviewState,
   StateChangeDTO,
 } from "@/lib/story/types";
@@ -243,7 +244,8 @@ export async function saveReview(chapterIdInput: string, review: ReviewState, mo
   const chapterId = id(chapterIdInput);
   await assertEditable(chapterId);
   const knownNames = (review.knownNames ?? []).filter((n) => typeof n === "string").slice(0, 50).map((n) => text(n, 80));
-  const content = text(JSON.stringify({ notes: review.notes, extra: text(review.extra, 10_000), knownNames }));
+  const ledger = cleanLedger(review.ledger);
+  const content = text(JSON.stringify({ notes: review.notes, extra: text(review.extra, 10_000), knownNames, ledger }));
   // Satu versi AI_REVIEWED terbaru per chapter sudah cukup: perbarui bila ada.
   const existing = await prisma.chapterVersion.findFirst({
     where: { chapterId, step: "AI_REVIEWED" },
@@ -383,4 +385,18 @@ export async function seedInitialLore(): Promise<string> {
   revalidatePath("/workspace", "layout");
   revalidatePath("/lore");
   return summary;
+}
+
+/** Buku nama dari browser: hanya string pendek, sisanya dibuang. */
+function cleanLedger(raw: unknown): ReviewLedger | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const list = (v: unknown) =>
+    Array.isArray(v) ? v.filter((n): n is string => typeof n === "string").slice(0, 50).map((n) => n.slice(0, 80)) : [];
+  if (typeof r.pov !== "string") return undefined;
+  const names = list(r.names);
+  const labels: Record<string, string | null> = {};
+  const rawLabels = r.labels && typeof r.labels === "object" ? (r.labels as Record<string, unknown>) : {};
+  for (const n of names) labels[n] = typeof rawLabels[n] === "string" ? (rawLabels[n] as string).slice(0, 120) : null;
+  return { pov: r.pov.slice(0, 80), names, known: list(r.known), labels };
 }

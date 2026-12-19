@@ -197,3 +197,27 @@ export function withLocalNotes(notes: ReviewNote[], paragraphs: string[]): Revie
     : [];
   return [...withLanguageNotes(notes, paragraphs), ...repeats, ...style];
 }
+
+// ---------- Kata modern di dunia abad pertengahan ----------
+
+/** Kata yang tidak dikenal tokoh POV (dunia setingkat abad pertengahan). */
+export const MODERN_WORDS = [
+  // Kata seperti "seconds" atau "adrenaline" sengaja tidak masuk: dipakai penulis sendiri di ch1-5.
+  "bus", "buses", "car", "cars", "bumper", "bumpers", "asphalt", "concrete", "plastic", "foam",
+  "engine", "engines", "battery", "batteries", "x-ray", "radio", "phone", "phones", "retina", "retinas",
+];
+
+/** Paragraf (0-based) yang memakai kata modern, beserta katanya. Hanya narasi dan dialog biasa, huruf kecil. */
+export function findModernWords(paragraphs: string[]): { index: number; words: string[] }[] {
+  const re = new RegExp(`\\b(${MODERN_WORDS.join("|")})\\b`, "gi");
+  return paragraphs.flatMap((p, index) => {
+    const words = [...new Set([...p.matchAll(re)].map((m) => m[1].toLowerCase()))];
+    return words.length ? [{ index, words }] : [];
+  });
+}
+
+/** Kalimat yang dikutip di catatan review ("…"), minimal 20 huruf; null bila tidak ada. */
+export function quotedSentence(issue: string): string | null {
+  const m = [...issue.matchAll(/["“]([^"”]{20,})["”]/g)].map((x) => x[1].trim());
+  return m.length ? m.sort((a, b) => b.length - a.length)[0] : null;
+}

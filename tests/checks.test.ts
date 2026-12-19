@@ -82,3 +82,18 @@ test("naskah asli: tidak ada blok ganda palsu di ch1 dan ch3-5; ch6 sebelum revi
   const before = load(readFileSync("docs/naskah/ch6.txt", "utf8").split("=== CHAPTER 6 SEBELUM REVISI AI ===")[1]);
   assert.ok(findRepeats(before).length >= 1);
 });
+
+test("kata modern tertangkap; naskah penulis ch1-5 bersih", async () => {
+  const { findModernWords, quotedSentence } = await import("@/lib/story/checks");
+  assert.deepEqual(findModernWords(["The iron bus groaned.", "Julian ran."]), [{ index: 0, words: ["bus"] }]);
+  assert.equal(
+    quotedSentence('Narator memakai "entirely too fast for a mere scholar" padahal belum tahu.'),
+    "entirely too fast for a mere scholar",
+  );
+  assert.equal(quotedSentence("Tanpa kutipan."), null);
+  if (!hasNaskah) return;
+  const load = (s: string) => s.split(/\n+/).map((p) => p.trim()).filter((p) => p && !p.startsWith("==="));
+  for (const c of readFileSync("docs/naskah/ch1-5.txt", "utf8").split(/(?==== Chapter)/)) {
+    assert.deepEqual(findModernWords(load(c)), []);
+  }
+});

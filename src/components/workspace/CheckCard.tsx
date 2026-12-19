@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ClipboardCheck, Loader2, Sparkles, X } from "lucide-react";
 import { requestPatch } from "@/lib/ai/api-client";
-import { findIndonesian, findRepeats, titleIsIndonesian } from "@/lib/story/checks";
+import { findIndonesian, findModernWords, findRepeats, quotedSentence, titleIsIndonesian } from "@/lib/story/checks";
 import { findNameLeaks } from "@/lib/story/names";
 import { applyPatch, type PatchItem } from "@/lib/story/patch";
 import type { ReviewState } from "@/lib/story/types";
@@ -54,8 +54,49 @@ export function collectChecks(title: string, prose: string, review: ReviewState 
       paragraphs: Array.from({ length: b.to - b.from + 1 }, (_, i) => b.from + 1 + i),
     });
   }
+  // Bocor nama dihitung ulang dari buku nama, untuk SEMUA nama: revisi bisa membuat bocor baru
+  // (mis. nama dibuang dari dialog tapi narasi masih memakainya).
+  const ledger = review?.ledger;
+  if (ledger) {
+    const known = [...ledger.known, ...(review?.knownNames ?? [])];
+    for (const leak of findNameLeaks(paragraphs, ledger.names, known)) {
+      const ps = leak.paragraphs.map((i) => i + 1);
+      const label = ledger.labels[leak.name];
+      const suggestion = `Di paragraf ${ps.join(", ")}: ganti "${leak.name}" dengan ${
+        label ? `"${label}"` : `sebutan dari apa yang dilihat ${ledger.pov}`
+      }, lalu he/she/they. Biarkan dialog apa adanya.`;
+      items.push({
+        key: `name-${leak.name}`,
+        title: `"${leak.name}" disebut narator di ${ps.length} paragraf, padahal ${ledger.pov} belum pernah mendengar nama itu`,
+        detail: suggestion,
+        paragraphs: ps,
+        fix: {
+          paragraphs: ps,
+          issue: `The narrator (limited POV of ${ledger.pov}) uses the name "${leak.name}", which ${ledger.pov} has not heard spoken yet.`,
+          suggestion: `Replace "${leak.name}" in narration and thoughts with ${label ? `"${label}"` : "a short physical description"} or he/she. Do not change dialogue.`,
+        },
+      });
+    }
+  }
+  const modern = findModernWords(paragraphs);
+  if (modern.length) {
+    const ps = modern.map((m) => m.index + 1);
+    const words = [...new Set(modern.flatMap((m) => m.words))];
+    items.push({
+      key: "modern",
+      title: `Kata modern di ${ps.length} paragraf: ${words.join(", ")}`,
+      detail: "Tokoh POV hidup di dunia abad pertengahan. Ganti dengan cara mereka melihat benda itu.",
+      paragraphs: ps,
+      fix: {
+        paragraphs: ps,
+        issue: `Modern words the medieval POV would never use: ${words.join(", ")}.`,
+        suggestion: 'Replace each with how a medieval character would see it (e.g. bus → "iron carriage", retinas → "eyes"). Change nothing else.',
+      },
+    });
+  }
   for (const n of review?.notes ?? []) {
     if (n.category === "LANGUAGE") continue; // sudah dihitung ulang di atas
+    if (n.name && ledger) continue; // sudah dihitung ulang dari buku nama
     if (n.name) {
       if ((review?.knownNames ?? []).includes(n.name)) continue;
       const leak = findNameLeaks(paragraphs, [n.name], [])[0];
@@ -71,12 +112,13 @@ export function collectChecks(title: string, prose: string, review: ReviewState 
       continue;
     }
     if (n.severity === "low") continue;
-    // Sudah diterapkan: tampil lagi hanya bila kalimat yang dikutip masih ada persis.
-    const quote = n.quote ? norm(n.quote).slice(0, 80) : "";
-    const stillThere = quote && paragraphs.findIndex((p) => norm(p).includes(quote));
-    if (n.applied && !(typeof stillThere === "number" && stillThere >= 0)) continue;
+    // Sudah diterapkan: tampil lagi hanya bila kalimat yang dikutip di catatan masih ada persis.
+    // (Awal paragraf tidak dipakai: revisi sering hanya mengubah ujung kalimat.)
+    const quote = quotedSentence(n.issue);
+    const found = quote ? paragraphs.findIndex((p) => norm(p).includes(norm(quote))) : -1;
+    if (n.applied && found < 0) continue;
     if (!n.applied && n.selected) continue; // akan/sudah ikut revisi biasa
-    const at = typeof stillThere === "number" && stillThere >= 0 ? stillThere + 1 : n.paragraph;
+    const at = found >= 0 ? found + 1 : n.paragraph;
     items.push({
       key: `note-${n.category}-${n.issue.slice(0, 40)}`,
       title: n.issue,

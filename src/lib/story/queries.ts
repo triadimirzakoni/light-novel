@@ -11,6 +11,7 @@ import {
   type ChapterStepKey,
   type FinalOptions,
   type LoreBoardData,
+  type ReviewLedger,
   type ReviewNote,
   type ReviewState,
   type SubArcOption,
@@ -73,7 +74,7 @@ export async function getSubArcOptions(projectId: string): Promise<SubArcOption[
 function parseReview(content: string | undefined): ReviewState | null {
   if (!content) return null;
   try {
-    const raw = JSON.parse(content) as { notes?: unknown; extra?: unknown; knownNames?: unknown };
+    const raw = JSON.parse(content) as { notes?: unknown; extra?: unknown; knownNames?: unknown; ledger?: ReviewLedger };
     const notes: ReviewNote[] = Array.isArray(raw.notes)
       ? raw.notes.flatMap((n): ReviewNote[] => {
           if (!n || typeof n !== "object") return [];
@@ -95,7 +96,8 @@ function parseReview(content: string | undefined): ReviewState | null {
         })
       : [];
     const knownNames = Array.isArray(raw.knownNames) ? raw.knownNames.filter((n: unknown): n is string => typeof n === "string") : [];
-    return { notes, extra: typeof raw.extra === "string" ? raw.extra : "", knownNames };
+    const ledger = raw.ledger && typeof raw.ledger.pov === "string" && Array.isArray(raw.ledger.names) ? raw.ledger : undefined;
+    return { notes, extra: typeof raw.extra === "string" ? raw.extra : "", knownNames, ledger };
   } catch {
     return null;
   }

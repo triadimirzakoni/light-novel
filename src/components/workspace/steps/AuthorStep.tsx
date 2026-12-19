@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, Check, Copy, Save } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, Copy, Save } from "lucide-react";
+import type { ReviewState } from "@/lib/story/types";
+import { CheckCard } from "../CheckCard";
 import { countWords, htmlToText } from "@/lib/text";
 import { CommentPanel } from "../CommentPanel";
 import { ProseEditor, ProseView } from "../ProseEditor";
@@ -9,6 +11,8 @@ import { useMediaQuery } from "../useMediaQuery";
 
 export function AuthorStep({
   chapterId,
+  title,
+  review,
   prose,
   forgedSnapshot,
   locked,
@@ -19,6 +23,8 @@ export function AuthorStep({
   onNext,
 }: {
   chapterId: string;
+  title: string;
+  review: ReviewState | null;
   prose: string;
   forgedSnapshot: string | null;
   locked: boolean;
@@ -34,6 +40,7 @@ export function AuthorStep({
   // Di HP pembanding dilipat dan ditaruh di bawah, supaya teks terbaru langsung terlihat.
   const wide = useMediaQuery("(min-width: 1024px)");
   const [compareOpen, setCompareOpen] = useState<boolean | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
 
   const copy = async () => {
     await navigator.clipboard.writeText(htmlToText(prose));
@@ -43,17 +50,20 @@ export function AuthorStep({
 
   return (
     <div className="space-y-4">
-      {autopilotWarning && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-800/80 bg-red-950/40 p-3 text-sm text-red-200">
-          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" />
-          <div className="flex-1">{autopilotWarning}</div>
-          {onDismissWarning && (
-            <button onClick={onDismissWarning} className="text-xs text-red-300 underline hover:text-red-100">
-              Tutup
-            </button>
-          )}
-        </div>
-      )}
+      <CheckCard
+        chapterId={chapterId}
+        title={title}
+        prose={prose}
+        review={review}
+        locked={locked}
+        warning={autopilotWarning}
+        editorRoot={() => editorRef.current}
+        beforeFix={onSnapshot}
+        onFixed={(html) => {
+          onDismissWarning?.();
+          onChange(html);
+        }}
+      />
 
       <p className="text-sm text-zinc-400">
         Baca dan edit langsung. Perubahanmu tersimpan otomatis.
@@ -76,13 +86,13 @@ export function AuthorStep({
             <ProseView html={forgedSnapshot} className="mt-2 opacity-70" />
           </details>
         )}
-        <div className="order-1 rounded-xl border border-zinc-700 bg-zinc-900/60 p-3 lg:order-2">
+        <div ref={editorRef} className="order-1 rounded-xl border border-zinc-700 bg-zinc-900/60 p-3 lg:order-2">
           <p className="mb-2 text-xs uppercase tracking-wider text-emerald-500">Teks chapter sekarang</p>
           <ProseEditor value={prose} onChange={onChange} editable={!locked} />
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-14 lg:pb-0">
         <div className="flex items-center gap-3 text-xs text-zinc-500">
           <span>{countWords(prose)} kata</span>
           <button onClick={copy} className="flex items-center gap-1 hover:text-zinc-300">

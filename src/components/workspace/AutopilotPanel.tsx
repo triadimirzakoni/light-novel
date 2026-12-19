@@ -4,7 +4,9 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
-import { requestReview, streamRevision } from "@/lib/ai/api-client";
+import { requestPatch, requestReview, streamRevision } from "@/lib/ai/api-client";
+import { applyPatch } from "@/lib/story/patch";
+import { collectChecks } from "./CheckCard";
 import { forgeScene } from "@/lib/ai/forgeScene";
 import { streamErrorText } from "@/lib/ai/errors";
 import { htmlToParagraphs, validateRevisionStream } from "@/lib/text";
@@ -290,6 +292,7 @@ export function AutopilotPanel({
       if (styleCount) push(`${styleCount} catatan gaya bahasa/pacing disisakan untuk kamu putuskan sendiri.`, "info");
 
       const warnings: string[] = [];
+      let finalProse = targetProse;
       if (hasHeavy) {
         warnings.push(
           `Review AI menemukan ${heavyNotes.length ? `${heavyNotes.length} catatan berat (Lore/Spoiler/Batas Kekuatan/Kontinuitas/Bocor POV/Bahasa)` : `${highCount} catatan penting`}. Periksa naskah dengan teliti di Review Kamu sebelum Final.`,
@@ -320,6 +323,7 @@ export function AutopilotPanel({
           );
         }
         await onRevised(check.html, autoNotes.map((n) => n.issue));
+        finalProse = check.html;
         setReviseState("done");
         if (check.warning) {
           warnings.push(check.warning);
@@ -327,6 +331,34 @@ export function AutopilotPanel({
         } else {
           settle("done", "Revisi AI selesai");
         }
+      }
+
+      // 4. Pemeriksaan ulang tanpa AI. Bahasa campur dan nama bocor yang masih tersisa ditambal
+      //    sekali (hanya paragraf yang ditandai). Total paling banyak 2 Revisi AI.
+      const leftover = collectChecks("", finalProse, reviewed).filter(
+        (it) => it.fix && (it.key === "language" || it.key.startsWith("name-")),
+      );
+      if (leftover.length && !stopRef.current) {
+        push(`Tambal ${leftover.length} butir yang masih tersisa (bahasa/nama)…`);
+        beginStage("Tambal", "biasanya 20-40 detik");
+        const res = await requestPatch(finalProse, chapterId, leftover.map((it) => it.fix!));
+        const patched = res.edits
+          ? applyPatch(finalProse, res.edits, leftover.flatMap((it) => it.fix!.paragraphs))
+          : { ok: false as const, error: res.error ?? "Perbaikan AI gagal." };
+        if (patched.ok) {
+          await onRevised(patched.html, []);
+          finalProse = patched.html;
+        }
+        const still = collectChecks("", finalProse, reviewed).filter((it) => it.key === "language" || it.key.startsWith("name-"));
+        if (still.length) warnings.push(`${still.length} butir bahasa/nama masih tersisa: lihat kartu "Yang perlu kamu cek".`);
+        settle(
+          patched.ok ? "done" : "error",
+          patched.ok
+            ? still.length
+              ? `Tambal selesai, ${still.length} butir masih tersisa`
+              : "Tambal selesai, semua butir beres"
+            : `Tambal gagal: ${patched.error} Naskah tidak diubah.`,
+        );
       }
 
       push(

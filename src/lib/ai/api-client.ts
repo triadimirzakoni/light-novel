@@ -1,5 +1,6 @@
 // src/lib/ai/api-client.ts
 // Dipakai di browser: memanggil /api/ai/* (server yang memegang API key).
+import type { PatchEdit, PatchItem } from "@/lib/story/patch";
 import type { BeatInputKey, ReviewNote, SuggestionOption } from "@/lib/story/types";
 import type { ScenePosition } from "@/lib/story/forgeSource";
 import { httpErrorMessage } from "./errors";
@@ -89,6 +90,30 @@ export async function requestReview(
     if (!res.ok) return { error: await errorFrom(res, "Review AI") };
     const data = await res.json();
     return { notes: data.notes as ReviewNote[] };
+  } catch {
+    return { error: OFFLINE };
+  }
+}
+
+/** Revisi tambal: suntingan per paragraf (diterapkan dengan applyPatch di browser). */
+export async function requestPatch(
+  prose: string,
+  chapterId: string,
+  items: PatchItem[],
+): Promise<{ edits?: PatchEdit[]; error?: string }> {
+  try {
+    const res = await fetch("/api/ai/patch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prose, chapterId, items }),
+    });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return {};
+    }
+    if (!res.ok) return { error: await errorFrom(res, "Perbaikan AI") };
+    const data = await res.json();
+    return { edits: data.edits as PatchEdit[] };
   } catch {
     return { error: OFFLINE };
   }

@@ -83,3 +83,13 @@ export function fakeArcPlan(arcTitle: string, guidance: string): PlannedSubArc[]
     goal: `Sub-arc tiruan ${i + 1} untuk ${arcTitle}.${guidance ? ` Arahan: ${guidance}` : ""}`,
   }));
 }
+
+/** Revisi tambal tiruan: tiap paragraf yang didaftar diberi akhiran penanda. */
+export function fakePatch(paragraphs: string[], items: { paragraphs: number[] }[]): { paragraph: number; anchor: string; replacement: string }[] {
+  const nums = [...new Set(items.flatMap((it) => it.paragraphs))].filter((n) => paragraphs[n - 1]);
+  return nums.map((n) => ({
+    paragraph: n,
+    anchor: paragraphs[n - 1].split(/\s+/).slice(0, 8).join(" "),
+    replacement: `${paragraphs[n - 1]} [FAKE AI: ditambal]`,
+  }));
+}

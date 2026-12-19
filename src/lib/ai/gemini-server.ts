@@ -1,6 +1,7 @@
 // src/lib/ai/gemini-server.ts
 // Hanya dipakai di server (route handler /api/ai/*). API key tidak pernah sampai ke browser.
 import { spokenNames, splitPov, stripBracketNames } from "@/lib/story/names";
+import type { PatchEdit, PatchItem } from "@/lib/story/patch";
 export { splitPov };
 import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type ModelParams } from "@google/generative-ai";
 import {
@@ -13,6 +14,7 @@ import {
   REVISION_SYSTEM_PROMPT,
   SUGGEST_SYSTEM_PROMPT,
   TARGETED_REVISION_SYSTEM_PROMPT,
+  PATCH_REVISION_SYSTEM_PROMPT,
 } from "./prompts";
 import { renderLoreContext, type StoryContext } from "./lore";
 import { aiErrorMessage, isTransientAIError } from "./errors";
@@ -46,6 +48,7 @@ import {
   fakeProse,
   fakeReview,
   fakeRevision,
+  fakePatch,
   fakeSuggestions,
   isFakeAI,
 } from "./fake";
@@ -311,6 +314,54 @@ export function streamRevision(proseToRevise: string, chapterId?: string, notes:
     const result = await model.generateContentStream(prompt);
     for await (const chunk of result.stream) yield chunk.text();
   }, "Revisi AI gagal karena error yang tidak dikenali. Coba lagi; bila berulang, cek Logs di Vercel.");
+}
+
+/**
+ * Revisi tambal: AI hanya mengembalikan suntingan untuk paragraf yang didaftar (output jauh lebih kecil
+ * dari revisi penuh). Penerapan dan pagarnya di browser (applyPatch).
+ */
+export async function patchRevision(paragraphs: string[], items: PatchItem[], chapterId?: string): Promise<PatchEdit[]> {
+  if (isFakeAI()) return fakePatch(paragraphs, items);
+  const model = resilientModel({
+    model: "gemini-3.5-flash",
+    systemInstruction: PATCH_REVISION_SYSTEM_PROMPT + "\n\n" + (await buildLoreContext("revision", chapterId)),
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: SchemaType.OBJECT,
+        properties: {
+          edits: {
+            type: SchemaType.ARRAY,
+            items: {
+              type: SchemaType.OBJECT,
+              properties: {
+                paragraph: { type: SchemaType.INTEGER },
+                anchor: { type: SchemaType.STRING },
+                replacement: { type: SchemaType.STRING },
+              },
+              required: ["paragraph", "anchor", "replacement"],
+            },
+          },
+        },
+        required: ["edits"],
+      },
+    },
+  });
+  // Paragraf yang boleh disunting + satu paragraf di kiri-kanannya sebagai konteks.
+  const wanted = new Set(items.flatMap((it) => it.paragraphs.flatMap((p) => [p - 1, p, p + 1])));
+  const shown = paragraphs.map((p, i) => (wanted.has(i + 1) ? `[${i + 1}] ${p}` : "")).filter(Boolean).join("\n\n");
+  const prompt = `[PROBLEMS TO FIX]:\n${items
+    .map((it, i) => `${i + 1}. Paragraphs ${it.paragraphs.join(", ")}: ${it.issue}${it.suggestion ? ` → ${it.suggestion}` : ""}`)
+    .join("\n")}\n\n[PARAGRAPHS]:\n${shown}`;
+  const raw = (await model.generateJson(prompt)) as { edits?: unknown };
+  return (Array.isArray(raw.edits) ? raw.edits : []).flatMap((e): PatchEdit[] => {
+    if (!e || typeof e !== "object") return [];
+    const r = e as Record<string, unknown>;
+    return typeof r.paragraph === "number" && typeof r.anchor === "string" && typeof r.replacement === "string"
+      ? [{ paragraph: r.paragraph, anchor: r.anchor, replacement: r.replacement }]
+      : [];
+  });
 }
 
 /**

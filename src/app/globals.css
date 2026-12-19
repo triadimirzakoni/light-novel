@@ -55,3 +55,10 @@ body {
 .prose-novel:focus {
   outline: none;
 }
+
+/* Paragraf yang dituju tombol Lompat di kartu "Yang perlu kamu cek". */
+.check-flash {
+  background: rgb(120 53 15 / 0.45);
+  border-radius: 4px;
+  transition: background 0.4s;
+}

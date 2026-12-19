@@ -555,6 +555,8 @@ export default function ChapterWorkspace({
         {tab === "author" && (
           <AuthorStep
             chapterId={id}
+            title={title}
+            review={review}
             prose={prose}
             forgedSnapshot={forgedSnapshot}
             locked={locked}

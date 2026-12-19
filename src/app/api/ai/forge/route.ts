@@ -1,18 +1,31 @@
 // src/app/api/ai/forge/route.ts
 import { streamProse } from "@/lib/ai/gemini-server";
 import type { BeatInputKey } from "@/lib/story/types";
+import type { ScenePosition } from "@/lib/story/forgeSource";
 import { optionalId, readBody, textStreamHeaders } from "../_shared";
 
 const INPUTS: BeatInputKey[] = ["DETAIL", "OUTLINE", "AI_SUGGESTED"];
 
 export async function POST(request: Request) {
-  const body = await readBody<{ draft: string; previousProse: string; chapterId?: unknown; input?: unknown }>(request, [
+  const body = await readBody<{ draft: string; previousProse: string; chapterId?: unknown; input?: unknown; position?: unknown }>(request, [
     "draft",
     "previousProse",
   ]);
   if (body instanceof Response) return body;
   const input = INPUTS.includes(body.input as BeatInputKey) ? (body.input as BeatInputKey) : "DETAIL";
-  return new Response(streamProse(body.draft, body.previousProse, optionalId(body.chapterId), input), {
+  return new Response(streamProse(body.draft, body.previousProse, optionalId(body.chapterId), input, readPosition(body.position)), {
     headers: textStreamHeaders,
   });
+}
+
+/** Posisi adegan dari browser: hanya diterima bila bentuknya wajar. */
+function readPosition(value: unknown): ScenePosition | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { index, total, upcoming } = value as Record<string, unknown>;
+  if (!Number.isInteger(index) || !Number.isInteger(total)) return undefined;
+  const i = index as number;
+  const t = total as number;
+  if (i < 1 || t < i || t > 100) return undefined;
+  const list = Array.isArray(upcoming) ? upcoming.filter((u): u is string => typeof u === "string") : [];
+  return { index: i, total: t, upcoming: list.slice(0, 20).map((u) => u.slice(0, 400)) };
 }

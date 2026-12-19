@@ -13,6 +13,7 @@ import {
   TARGETED_REVISION_SYSTEM_PROMPT,
 } from "./prompts";
 import { renderLoreContext } from "./lore";
+import type { ScenePosition } from "@/lib/story/forgeSource";
 import {
   buildArcPlanContext,
   buildLoreContext,
@@ -127,7 +128,31 @@ const BEAT_HEADERS: Record<BeatInputKey, string> = {
   AI_SUGGESTED: OUTLINE_HEADER,
 };
 
-export function streamProse(draft: string, previousProse: string, chapterId?: string, input: BeatInputKey = "DETAIL") {
+/** Blok posisi adegan: Forge tahu ini adegan ke berapa tanpa menulis adegan berikutnya. */
+function positionBlock(position?: ScenePosition): string {
+  if (!position || position.total < 2) return "";
+  const lines = [`[SCENE POSITION]: This is scene ${position.index} of ${position.total} in this chapter. Write ONLY this scene.`];
+  if (position.upcoming.length) {
+    lines.push(
+      "[LATER SCENES IN THIS CHAPTER — for pacing only. Do NOT write, start, foreshadow or hint at any of these events. Stop where this scene ends]:",
+      ...position.upcoming.map((u) => `- ${u.replace(/\s+/g, " ")}`),
+      "End this scene on a concrete beat that leads into the next one. Do not wrap up the chapter here.",
+    );
+  } else {
+    lines.push(
+      "This is the FINAL scene of the chapter: end on a concrete moment or hook (an action, a sound, a line of dialogue), never on a summary or a reflective line.",
+    );
+  }
+  return lines.join("\n") + "\n\n---\n\n";
+}
+
+export function streamProse(
+  draft: string,
+  previousProse: string,
+  chapterId?: string,
+  input: BeatInputKey = "DETAIL",
+  position?: ScenePosition,
+) {
   return toStream(async function* () {
     if (isFakeAI()) {
       yield* fakeProse(draft);
@@ -142,9 +167,10 @@ export function streamProse(draft: string, previousProse: string, chapterId?: st
     // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang.
     // Adegan pertama sebuah chapter menyambung dari akhir chapter sebelumnya.
     const context = previousProse.trim() || (chapterId ? await getPreviousChapterTail(chapterId) : "");
+    const beat = `${positionBlock(position)}${BEAT_HEADERS[input]}:\n${draft}`;
     const finalPrompt = context.trim()
-      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${BEAT_HEADERS[input]}:\n${draft}`
-      : `${BEAT_HEADERS[input]}:\n${draft}`;
+      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${beat}`
+      : beat;
 
     const result = await model.generateContentStream(finalPrompt);
     for await (const chunk of result.stream) yield chunk.text();

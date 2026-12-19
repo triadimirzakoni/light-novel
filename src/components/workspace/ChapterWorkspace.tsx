@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
 import {
   deleteChapter,
   finalizeChapter,
@@ -21,7 +21,9 @@ import type {
   ReviewState,
   StateChangeDTO,
   SubArcOption,
+  SuggestionOption,
 } from "@/lib/story/types";
+import { useStaleBeats } from "@/lib/story/forgeSource";
 import { AssignChapter } from "./NavigatorButtons";
 import { STEP_LABEL } from "./StepBadge";
 import { useDebouncedSave, type SaveStatus } from "./useDebouncedSave";
@@ -30,9 +32,9 @@ import { ForgeStep } from "./steps/ForgeStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { ReviseStep } from "./steps/ReviseStep";
 import { AuthorStep } from "./steps/AuthorStep";
-import { FinalStep } from "./steps/FinalStep";
+import { FinalStep, type FinalDetection } from "./steps/FinalStep";
 import { SuggestPanel } from "./SuggestPanel";
-import { AutopilotPanel } from "./AutopilotPanel";
+import { AutopilotPanel, type AutopilotHandle } from "./AutopilotPanel";
 
 type Tab = "plan" | "forge" | "review" | "revise" | "author" | "final";
 
@@ -100,6 +102,11 @@ export default function ChapterWorkspace({
   const locked = step === "FINAL";
   const [autopilotRunning, setAutopilotRunning] = useState(false);
   const [autopilotWarning, setAutopilotWarning] = useState<string | null>(null);
+  const autopilotRef = useRef<AutopilotHandle>(null);
+  const [finalDetection, setFinalDetection] = useState<FinalDetection | null>(null);
+  const staleBeats = useStaleBeats(id, beats);
+  // Autopilot hanya sampai satu putaran revisi: setelah Revisi AI, lanjutkan manual di Review Kamu.
+  const autopilotAvailable = !locked && !after(step, "AI_REVIEWED");
 
   useEffect(() => {
     if (!autopilotRunning) return;
@@ -126,6 +133,12 @@ export default function ChapterWorkspace({
       : statuses.includes("pending")
         ? "pending"
         : "saved";
+
+  // Di HP: tab aktif digulir ke tengah supaya selalu kelihatan.
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  useEffect(() => {
+    tabRefs.current[tab]?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [tab]);
 
   const goTo = async (t: Tab) => {
     if (autopilotRunning) return;
@@ -213,6 +226,28 @@ export default function ChapterWorkspace({
     router.refresh();
   };
 
+  const applySuggestion = (option: SuggestionOption) => {
+    // Pitch usulan selalu diawali "POV: <nama>." -> tempel ke tiap adegan supaya Forge tahu sudut pandangnya.
+    const pov = /^\s*POV:\s*([^.\n]+)/i.exec(option.pitch)?.[1]?.trim();
+    const suggested: BeatDTO[] = option.beats.map((content) => ({
+      input: "AI_SUGGESTED",
+      content: pov && !/^\s*POV:/i.test(content) ? `POV: ${pov}\n${content}` : content,
+      forged: "",
+    }));
+    const kept = beats.filter((b) => b.content.trim() || b.forged);
+    onBeatsChange([...kept, ...suggested]);
+    // Judul bawaan ("Chapter 12") diganti judul usulan; judul buatan penulis tidak disentuh.
+    if (/^Chapter \d+$/.test(title.trim()) && option.title.trim()) {
+      setTitle(option.title.trim());
+      void renameChapter(id, option.title.trim());
+    }
+  };
+
+  const runAutopilot = () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    autopilotRef.current?.run();
+  };
+
   const onDelete = async () => {
     if (!confirm(`Hapus "${title}" beserta semua adegan, versi, dan catatannya? Tidak bisa dibatalkan.`)) return;
     await deleteChapter(id);
@@ -241,22 +276,24 @@ export default function ChapterWorkspace({
               aria-label="Judul chapter"
             />
           </div>
-          <span className={`shrink-0 text-[11px] ${saveStatus === "error" ? "text-red-400" : "text-zinc-500"}`}>
-            {STATUS_TEXT[saveStatus]}
-          </span>
-          <button
-            onClick={onDelete}
-            disabled={autopilotRunning}
-            className="text-zinc-600 hover:text-red-400 disabled:opacity-40"
-            aria-label="Hapus chapter"
-          >
-            <Trash2 size={16} />
-          </button>
+          {saveStatus === "error" ? (
+            <button
+              onClick={() => void flushAll()}
+              className="flex shrink-0 items-center gap-1 rounded-md border border-red-800 bg-red-950/60 px-2 py-1 text-[11px] text-red-200 hover:bg-red-900/60"
+            >
+              <RotateCcw size={12} /> Gagal menyimpan, coba lagi
+            </button>
+          ) : (
+            <span className="shrink-0 text-[11px] text-zinc-500">{STATUS_TEXT[saveStatus]}</span>
+          )}
         </div>
         <nav className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2 sm:px-6">
           {TABS.map((t, i) => (
             <button
               key={t.key}
+              ref={(el) => {
+                tabRefs.current[t.key] = el;
+              }}
               onClick={() => goTo(t.key)}
               disabled={autopilotRunning}
               className={`shrink-0 rounded-full px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -278,8 +315,11 @@ export default function ChapterWorkspace({
         )}
         <p className="text-xs text-zinc-500">Status: {STEP_LABEL[step]}</p>
 
-        {((tab === "plan" || tab === "forge" || tab === "review" || tab === "revise") && !locked) || autopilotRunning ? (
+        {(autopilotAvailable && (tab === "plan" || tab === "forge" || tab === "review" || tab === "revise")) ||
+        autopilotRunning ? (
           <AutopilotPanel
+            ref={autopilotRef}
+            staleBeats={staleBeats}
             onRunningChange={setAutopilotRunning}
             chapterId={id}
             step={step}
@@ -307,15 +347,9 @@ export default function ChapterWorkspace({
             subArc={chapter.subArc}
             locked={locked || autopilotRunning}
             onNext={() => goTo("forge")}
-            suggestPanel={
-              <SuggestPanel
-                chapterId={id}
-                onUse={(suggested) => {
-                  const kept = beats.filter((b) => b.content.trim() || b.forged);
-                  onBeatsChange([...kept, ...suggested]);
-                }}
-              />
-            }
+            onAutopilot={autopilotAvailable ? runAutopilot : undefined}
+            staleBeats={staleBeats}
+            suggestPanel={<SuggestPanel chapterId={id} onUse={applySuggestion} />}
           />
         )}
         {tab === "forge" && (
@@ -325,6 +359,7 @@ export default function ChapterWorkspace({
             prose={prose}
             locked={locked || autopilotRunning}
             hasLaterWork={after(step, "FORGED")}
+            staleBeats={staleBeats}
             onBeatsForged={onBeatsForged}
             onNext={finishForge}
           />
@@ -376,10 +411,24 @@ export default function ChapterWorkspace({
             options={finalOptions}
             initial={chapter.stateChanges}
             memory={chapter.memory}
+            reviewed={review !== null}
+            detection={finalDetection}
+            onDetected={setFinalDetection}
             onFinalize={onFinalize}
             onReopen={onReopen}
           />
         )}
+
+        {/* Tombol hapus di bawah halaman, jauh dari tab dan status simpan, supaya tidak tersentuh di HP. */}
+        <div className="border-t border-zinc-900 pt-6">
+          <button
+            onClick={onDelete}
+            disabled={autopilotRunning}
+            className="flex items-center gap-1.5 text-xs text-zinc-600 hover:text-red-400 disabled:opacity-40"
+          >
+            <Trash2 size={14} /> Hapus chapter ini
+          </button>
+        </div>
       </div>
     </main>
   );

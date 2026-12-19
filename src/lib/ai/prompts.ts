@@ -93,13 +93,13 @@ You receive one FINAL chapter (English prose), the continuity facts that were tr
 Produce the memory that the AI co-writer will read before writing the NEXT chapters.
 
 "summary": 3-6 sentences in Bahasa Indonesia. What happened, in order, and how the chapter ends (exact final situation). Name characters. No evaluation, no foreshadowing guesses.
-"facts": the state of the story at the END of this chapter that later chapters must respect, in Bahasa Indonesia, one short sentence each, max 15:
-- injuries and physical condition, exhaustion, Dissolving damage
-- where each character is and who is with whom
-- items gained/lost/carried
-- what each character now knows or suspects (and what they still do NOT know)
-- promises, debts, conflicts, relationship shifts
-- powers that were revealed to the others
+"facts": the state of the story at the END of this chapter that later chapters must respect, in Bahasa Indonesia, one short sentence each, max 20. Start every fact with exactly one of these tags, so facts stay findable across 100+ chapters:
+- [POSISI] where each character is and who is with whom
+- [KONDISI] injuries and physical condition, exhaustion, Dissolving damage
+- [BARANG] items gained, lost or carried
+- [PENGETAHUAN] what a character now knows or suspects, and what they still do NOT know; powers revealed to others
+- [JANJI/KONFLIK] promises, debts, open conflicts, relationship shifts
+Example: "[KONDISI] Tangan kiri Kael terluka dan belum diobati."
 Carry forward previous facts that are still true; drop ones this chapter resolved. Do not invent anything not supported by the prose or the author's notes.
 
 OUTPUT: JSON only: {"summary":"...","facts":["...","..."]}`;

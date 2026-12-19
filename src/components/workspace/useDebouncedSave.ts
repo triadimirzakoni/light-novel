@@ -29,6 +29,8 @@ export function useDebouncedSave<T>(save: (value: T) => Promise<void>, delay = 1
       setStatus(pending.current ? "pending" : "saved");
     } catch (error) {
       console.error("Gagal menyimpan:", error);
+      // Kembalikan ke antrean (kecuali sudah ada isi yang lebih baru) supaya "Coba lagi" bisa menyimpannya.
+      if (!pending.current) pending.current = job;
       setStatus("error");
     }
   }, []);

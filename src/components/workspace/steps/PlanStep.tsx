@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Rocket, Trash2 } from "lucide-react";
 import type { BeatDTO, BeatInputKey } from "@/lib/story/types";
 
 const INPUT_OPTIONS: { value: BeatInputKey; label: string; placeholder: string }[] = [
@@ -27,6 +27,8 @@ export function PlanStep({
   subArc,
   locked,
   onNext,
+  onAutopilot,
+  staleBeats,
   suggestPanel,
 }: {
   beats: BeatDTO[];
@@ -34,6 +36,9 @@ export function PlanStep({
   subArc: { order: number; title: string; goal: string } | null;
   locked: boolean;
   onNext: () => void;
+  /** Ada bila Autopilot tersedia untuk chapter ini. */
+  onAutopilot?: () => void;
+  staleBeats: Set<number>;
   suggestPanel?: React.ReactNode;
 }) {
   const update = (i: number, patch: Partial<BeatDTO>) =>
@@ -85,7 +90,11 @@ export function PlanStep({
                   </option>
                 ))}
               </select>
-              {b.forged && <span className="text-[10px] text-sky-400">sudah di-forge</span>}
+              {staleBeats.has(i) ? (
+                <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">Perlu Forge ulang</span>
+              ) : (
+                b.forged && <span className="text-[10px] text-sky-400">sudah di-forge</span>
+              )}
               {!locked && (
                 <div className="ml-auto flex gap-1 text-zinc-500">
                   <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-1 hover:bg-zinc-800 disabled:opacity-30" aria-label="Naik">
@@ -125,7 +134,16 @@ export function PlanStep({
         </button>
       )}
 
-      <div className="flex justify-end">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {onAutopilot && !locked && (
+          <button
+            onClick={onAutopilot}
+            disabled={!beats.some((b) => b.content.trim())}
+            className="flex items-center justify-center gap-1.5 rounded-md border border-violet-700 px-4 py-2 text-sm font-medium text-violet-200 hover:bg-violet-950 disabled:opacity-40"
+          >
+            <Rocket size={14} /> Jalankan Autopilot
+          </button>
+        )}
         <button
           onClick={onNext}
           disabled={!beats.some((b) => b.content.trim())}

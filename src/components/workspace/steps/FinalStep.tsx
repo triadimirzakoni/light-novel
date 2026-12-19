@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, Lock, RefreshCw, Sparkles, Unlock } from "lucide-react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ArrowLeft, Loader2, Lock, RefreshCw, Sparkles, Unlock } from "lucide-react";
 import { regenerateMemory, suggestFinalChanges, updateMemory } from "@/app/actions/story";
 import { STAGES, STAGE_LABEL, stageIndex, type StageKey } from "@/lib/story/stages";
-import type { FinalOptions, StateChangeDTO } from "@/lib/story/types";
+import type { FinalOptions, FinalSuggestion, StateChangeDTO } from "@/lib/story/types";
+import { htmlToText } from "@/lib/text";
+
+/** Hasil "Isi otomatis" terakhir, disimpan di halaman supaya bolak-balik tab tidak memanggil AI lagi. */
+export type FinalDetection = { prose: string; suggestion: FinalSuggestion };
 import { ProseView } from "../ProseEditor";
 
 export function FinalStep({
@@ -15,6 +20,9 @@ export function FinalStep({
   options,
   initial,
   memory,
+  reviewed,
+  detection,
+  onDetected,
   onFinalize,
   onReopen,
 }: {
@@ -25,18 +33,26 @@ export function FinalStep({
   options: FinalOptions;
   initial: StateChangeDTO;
   memory: { summary: string; facts: string[] } | null;
+  /** Sudah pernah lewat Review AI. */
+  reviewed: boolean;
+  detection: FinalDetection | null;
+  onDetected: (d: FinalDetection) => void;
   onFinalize: (changes: StateChangeDTO) => Promise<void>;
   onReopen: () => Promise<void>;
 }) {
+  // Formulir masih kosong: isi dari hasil deteksi AI sebelumnya bila prosanya belum berubah.
+  const formEmpty = !initial.stages.length && !initial.revealIds.length && !initial.notes.length;
+  const cached = formEmpty && detection && detection.prose === prose ? detection.suggestion : null;
+  const start = cached?.changes ?? initial;
   const [stages, setStages] = useState<Record<string, StageKey | "">>(() =>
-    Object.fromEntries(initial.stages.map((s) => [s.characterId, s.stage])),
+    Object.fromEntries(start.stages.map((s) => [s.characterId, s.stage])),
   );
-  const [revealIds, setRevealIds] = useState<Set<string>>(() => new Set(initial.revealIds));
-  const [notes, setNotes] = useState(initial.notes.join("\n"));
+  const [revealIds, setRevealIds] = useState<Set<string>>(() => new Set(start.revealIds));
+  const [notes, setNotes] = useState(start.notes.join("\n"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
-  const [reasons, setReasons] = useState<string[] | null>(null);
+  const [reasons, setReasons] = useState<string[] | null>(cached?.reasons ?? null);
 
   const autofill = async () => {
     setDetecting(true);
@@ -53,11 +69,49 @@ export function FinalStep({
       const kept = notes.split("\n").map((l) => l.trim()).filter(Boolean);
       setNotes([...kept, ...s.notes.filter((n) => !kept.includes(n))].join("\n"));
       setReasons(res.suggestion.reasons);
+      onDetected({ prose, suggestion: res.suggestion });
     } catch {
       setError("AI gagal membaca chapter. Cek koneksi.");
     } finally {
       setDetecting(false);
     }
+  };
+
+  // Masuk tab Final pertama kali (atau setelah prosa berubah): isi formulir otomatis sekali.
+  // Tombol "Finalkan chapter" tetap ditekan penulis sendiri.
+  const autoDetect = !locked && formEmpty && Boolean(prose.trim()) && !cached;
+  useEffect(() => {
+    if (autoDetect) void Promise.resolve().then(autofill);
+    // Hanya saat tab dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const proseText = htmlToText(prose).toLowerCase();
+  const inPlay = (c: { id: string; name: string }) =>
+    Boolean(stages[c.id]) || proseText.includes(c.name.split(/\s+/)[0].toLowerCase());
+  const activeChars = options.characters.filter(inPlay);
+  const quietChars = options.characters.filter((c) => !inPlay(c));
+
+  const stageRow = (c: FinalOptions["characters"][number]) => {
+            const higher = STAGES.filter((s) => stageIndex(s) > stageIndex(c.stage));
+            return (
+              <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-40 flex-1 text-zinc-300">{c.name}</span>
+                <span className="text-xs text-zinc-500">sekarang {STAGE_LABEL[c.stage]}</span>
+                <select
+                  value={stages[c.id] ?? ""}
+                  onChange={(e) => setStages({ ...stages, [c.id]: e.target.value as StageKey | "" })}
+                  className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
+                >
+                  <option value="">Tetap</option>
+                  {higher.map((s) => (
+                    <option key={s} value={s}>
+                      Naik ke {STAGE_LABEL[s]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
   };
 
   const changes = (): StateChangeDTO => ({
@@ -92,13 +146,21 @@ export function FinalStep({
           <span className="flex items-center gap-2 text-sm text-emerald-300">
             <Lock size={14} /> Chapter ini sudah final dan dipakai sebagai acuan chapter berikutnya.
           </span>
-          <button
-            onClick={() => act(onReopen)}
-            disabled={busy}
-            className="flex items-center gap-1 rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
-          >
-            <Unlock size={14} /> Buka lagi untuk edit
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/workspace"
+              className="flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 text-sm text-white hover:bg-emerald-600"
+            >
+              <ArrowLeft size={14} /> Kembali ke Peta Cerita
+            </Link>
+            <button
+              onClick={() => act(onReopen)}
+              disabled={busy}
+              className="flex items-center gap-1 rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
+            >
+              <Unlock size={14} /> Buka lagi untuk edit
+            </button>
+          </div>
         </div>
 
         {(recorded.stages.length > 0 || recorded.revealIds.length > 0 || recorded.notes.length > 0) && (
@@ -137,6 +199,13 @@ export function FinalStep({
         kekuatan, rahasia yang terbuka, dan catatan kontinuitas).
       </p>
 
+      {!reviewed && (
+        <p className="flex items-start gap-2 rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-300">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          Chapter ini belum pernah direview AI. Kesalahan lore, bocoran rahasia, atau batas kekuatan belum dicek.
+        </p>
+      )}
+
       <div className="space-y-2 rounded-lg border border-sky-900/60 bg-sky-950/20 p-3">
         <button
           onClick={autofill}
@@ -165,28 +234,17 @@ export function FinalStep({
       <section>
         <h3 className="mb-2 text-sm font-semibold text-zinc-200">Tahap kekuatan</h3>
         <div className="space-y-2">
-          {options.characters.map((c) => {
-            const higher = STAGES.filter((s) => stageIndex(s) > stageIndex(c.stage));
-            return (
-              <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="min-w-40 flex-1 text-zinc-300">{c.name}</span>
-                <span className="text-xs text-zinc-500">sekarang {STAGE_LABEL[c.stage]}</span>
-                <select
-                  value={stages[c.id] ?? ""}
-                  onChange={(e) => setStages({ ...stages, [c.id]: e.target.value as StageKey | "" })}
-                  className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
-                >
-                  <option value="">Tetap</option>
-                  {higher.map((s) => (
-                    <option key={s} value={s}>
-                      Naik ke {STAGE_LABEL[s]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            );
-          })}
+          {activeChars.map((c) => stageRow(c))}
+          {!activeChars.length && <p className="text-xs text-zinc-500">Tidak ada tokoh utama yang disebut di chapter ini.</p>}
         </div>
+        {quietChars.length > 0 && (
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer text-xs text-zinc-500">
+              Tidak muncul di chapter ini, tetap ({quietChars.length}): {quietChars.map((c) => c.name).join(", ")}
+            </summary>
+            <div className="mt-2 space-y-2">{quietChars.map((c) => stageRow(c))}</div>
+          </details>
+        )}
       </section>
 
       <section>

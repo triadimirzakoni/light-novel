@@ -1,6 +1,7 @@
 // src/lib/ai/api-client.ts
 // Dipakai di browser: memanggil /api/ai/* (server yang memegang API key).
 import type { BeatInputKey, ReviewNote, SuggestionOption } from "@/lib/story/types";
+import type { ScenePosition } from "@/lib/story/forgeSource";
 
 async function streamFrom(url: string, payload: unknown, onChunk: (text: string) => void, label: string): Promise<boolean> {
   try {
@@ -33,7 +34,7 @@ async function streamFrom(url: string, payload: unknown, onChunk: (text: string)
 }
 
 export function streamBeat(
-  args: { draft: string; previousProse: string; chapterId: string; input: BeatInputKey },
+  args: { draft: string; previousProse: string; chapterId: string; input: BeatInputKey; position?: ScenePosition },
   onChunk: (text: string) => void,
 ) {
   return streamFrom("/api/ai/forge", args, onChunk, "menghubungi The Forge");

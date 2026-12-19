@@ -75,7 +75,7 @@ export function CommentPanel({
       <div className="flex items-center gap-2 text-sm font-medium text-sky-300">
         <MessageSquareText size={16} /> Komentar ke AI
       </div>
-      <p className="text-xs text-zinc-400">
+      <p className="hidden text-xs text-zinc-400 lg:block">
         Tulis apa yang terasa salah secara umum. AI mencari semua bagian yang terkena di chapter ini dan memperbaikinya,
         dengan membaca chapter-chapter sebelumnya.
       </p>
@@ -83,7 +83,7 @@ export function CommentPanel({
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         disabled={busy}
-        rows={3}
+        rows={2}
         placeholder="mis. Narator tahu nama dan kekuatan tokoh yang belum pernah diperkenalkan di chapter 1-4."
         className="w-full rounded-md border border-zinc-700 bg-zinc-950 p-2 text-sm text-zinc-200 outline-none focus:border-sky-700"
       />

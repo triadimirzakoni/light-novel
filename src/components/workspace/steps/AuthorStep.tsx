@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Copy, Save } from "lucide-react";
 import { countWords, htmlToText } from "@/lib/text";
 import { CommentPanel } from "../CommentPanel";
 import { ProseEditor, ProseView } from "../ProseEditor";
+import { useMediaQuery } from "../useMediaQuery";
 
 export function AuthorStep({
   chapterId,
@@ -30,6 +31,9 @@ export function AuthorStep({
   const [copied, setCopied] = useState(false);
   const [snapshotted, setSnapshotted] = useState(false);
   const showCompare = forgedSnapshot && forgedSnapshot !== prose;
+  // Di HP pembanding dilipat dan ditaruh di bawah, supaya teks terbaru langsung terlihat.
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const [compareOpen, setCompareOpen] = useState<boolean | null>(null);
 
   const copy = async () => {
     await navigator.clipboard.writeText(htmlToText(prose));
@@ -53,19 +57,26 @@ export function AuthorStep({
 
       <p className="text-sm text-zinc-400">
         Baca dan edit langsung. Perubahanmu tersimpan otomatis.
-        {showCompare && " Di sebelah kiri ada versi sebelum revisi AI sebagai pembanding."}
+        {showCompare &&
+          (wide
+            ? " Di sebelah kiri ada versi sebelum revisi AI sebagai pembanding."
+            : " Versi sebelum revisi AI ada di bawah sebagai pembanding.")}
       </p>
 
       {!locked && <CommentPanel chapterId={chapterId} prose={prose} beforeRevise={onSnapshot} onApply={onChange} />}
 
-      <div className={showCompare ? "grid gap-4 lg:grid-cols-2" : ""}>
+      <div className={showCompare ? "grid gap-4 lg:grid-cols-2" : "mx-auto max-w-3xl"}>
         {showCompare && (
-          <details className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 lg:open:block" open>
+          <details
+            open={compareOpen ?? wide}
+            onToggle={(e) => setCompareOpen(e.currentTarget.open)}
+            className="order-2 rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 lg:order-1"
+          >
             <summary className="cursor-pointer text-xs uppercase tracking-wider text-zinc-500">Sebelum revisi AI</summary>
             <ProseView html={forgedSnapshot} className="mt-2 opacity-70" />
           </details>
         )}
-        <div className="rounded-xl border border-zinc-700 bg-zinc-900/60 p-3">
+        <div className="order-1 rounded-xl border border-zinc-700 bg-zinc-900/60 p-3 lg:order-2">
           <p className="mb-2 text-xs uppercase tracking-wider text-emerald-500">Teks chapter sekarang</p>
           <ProseEditor value={prose} onChange={onChange} editable={!locked} />
         </div>

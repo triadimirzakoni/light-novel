@@ -2,12 +2,15 @@
 // Autopilot: Forge adegan yang belum -> Review AI -> 1x Revisi AI (Pilihan B), lalu berhenti di Review Kamu.
 "use client";
 
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
 import { requestReview, streamBeat, streamRevision } from "@/lib/ai/api-client";
 import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStream } from "@/lib/text";
 import type { BeatDTO, ChapterStepKey, ReviewState } from "@/lib/story/types";
+import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
 import { buildRevisionNotes } from "./steps/ReviseStep";
+
+export type AutopilotHandle = { run: () => void };
 
 type LogLine = { text: string; state: "running" | "done" | "error" | "info" };
 type StageState = "idle" | "running" | "done" | "skipped" | "error";
@@ -36,6 +39,8 @@ function StagePill({ label, state }: { label: string; state: StageState }) {
 }
 
 export function AutopilotPanel({
+  ref,
+  staleBeats,
   onRunningChange,
   chapterId,
   step,
@@ -49,6 +54,9 @@ export function AutopilotPanel({
   onRevised,
   onDone,
 }: {
+  ref?: Ref<AutopilotHandle>;
+  /** Adegan yang tulisannya berubah sejak terakhir di-forge: ikut di-forge ulang. */
+  staleBeats: Set<number>;
   onRunningChange: (running: boolean) => void;
   chapterId: string;
   step: ChapterStepKey;
@@ -75,7 +83,8 @@ export function AutopilotPanel({
 
   const nonEmptyBeats = beats.filter((b) => b.content.trim());
   const ready = nonEmptyBeats.length > 0 || Boolean(prose.trim());
-  const initialForgedCount = nonEmptyBeats.filter((b) => b.forged).length;
+  const needsForge = (b: BeatDTO, i: number) => Boolean(b.content.trim()) && (!b.forged || staleBeats.has(i));
+  const initialForgedCount = beats.filter((b, i) => b.content.trim() && !needsForge(b, i)).length;
   const isResume =
     initialForgedCount > 0 ||
     step === "FORGED" ||
@@ -106,7 +115,7 @@ export function AutopilotPanel({
       let didForge = false;
       for (let i = 0; i < current.length; i++) {
         const beat = current[i];
-        if (!beat.content.trim() || beat.forged) continue;
+        if (!needsForge(beat, i)) continue;
         if (stopRef.current) {
           setForgeProgress({ done: forgedDone, total: totalBeats, state: "idle" });
           return push("Dihentikan oleh penulis.", "info");
@@ -115,7 +124,8 @@ export function AutopilotPanel({
         push(`Forge adegan ${i + 1}…`);
         const previousProse = htmlToText(current.slice(0, i).map((b) => b.forged).join(""));
         let out = "";
-        const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input }, (c) => {
+        const position = scenePosition(current, i);
+        const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input, position }, (c) => {
           out += c;
         });
         const check = ok ? validateForgeStream(out) : null;
@@ -130,6 +140,7 @@ export function AutopilotPanel({
           );
         }
         current = current.map((b, j) => (j === i ? { ...b, forged: check.html } : b));
+        rememberForged(chapterId, current[i]);
         didForge = true;
         forgedDone += 1;
         await onBeatForged(current);
@@ -153,7 +164,9 @@ export function AutopilotPanel({
       if (stopRef.current) return push("Dihentikan oleh penulis.", "info");
       const paragraphs = htmlToParagraphs(targetProse);
       let reviewed: ReviewState;
-      const canSkipReview = Boolean(review && review.notes.length > 0 && targetProse === (didForge ? targetProse : forgedSnapshot));
+      // Review lama hanya dipakai bila tidak ada adegan yang baru di-forge dan prosanya masih sama
+      // dengan yang direview (status AI_REVIEWED).
+      const canSkipReview = Boolean(review) && !didForge && step === "AI_REVIEWED" && targetProse === forgedSnapshot;
 
       if (canSkipReview && review) {
         setReviewState("skipped");
@@ -241,6 +254,8 @@ export function AutopilotPanel({
       onRunningChange(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({ run: () => void run() }));
 
   const shownDone = forgeProgress ? forgeProgress.done : initialForgedCount;
   const shownTotal = forgeProgress ? forgeProgress.total : nonEmptyBeats.length;

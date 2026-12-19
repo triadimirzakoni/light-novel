@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { Lightbulb, Loader2 } from "lucide-react";
 import { requestSuggestions } from "@/lib/ai/api-client";
-import type { BeatDTO, SuggestionOption } from "@/lib/story/types";
+import type { SuggestionOption } from "@/lib/story/types";
 
 /** Usulan AI untuk isi chapter: 3 pilihan, masing-masing berupa daftar adegan garis besar. */
-export function SuggestPanel({ chapterId, onUse }: { chapterId: string; onUse: (beats: BeatDTO[]) => void }) {
+export function SuggestPanel({ chapterId, onUse }: { chapterId: string; onUse: (option: SuggestionOption) => void }) {
+  const [open, setOpen] = useState(false);
   const [guidance, setGuidance] = useState("");
   const [options, setOptions] = useState<SuggestionOption[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,9 +25,16 @@ export function SuggestPanel({ chapterId, onUse }: { chapterId: string; onUse: (
   };
 
   return (
-    <details className="rounded-xl border border-sky-900/60 bg-sky-950/10 p-3">
+    <details
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="rounded-xl border border-sky-900/60 bg-sky-950/10 p-3"
+    >
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-sky-300">
-        <Lightbulb size={14} /> Bingung chapter ini isinya apa? Minta usulan AI
+        <Lightbulb size={14} />
+        {used !== null && options?.[used] && !open
+          ? `Usulan dipakai: ${options[used].title}. Lihat pilihan lain`
+          : "Bingung chapter ini isinya apa? Minta usulan AI"}
       </summary>
       <div className="mt-3 space-y-3">
         <p className="text-xs text-zinc-400">
@@ -61,8 +69,9 @@ export function SuggestPanel({ chapterId, onUse }: { chapterId: string; onUse: (
             </ol>
             <button
               onClick={() => {
-                onUse(o.beats.map((content) => ({ input: "AI_SUGGESTED", content, forged: "" })));
+                onUse(o);
                 setUsed(i);
+                setOpen(false);
               }}
               className="mt-2 rounded-md border border-sky-800 px-3 py-1 text-xs text-sky-300 hover:bg-sky-950"
             >
@@ -72,7 +81,8 @@ export function SuggestPanel({ chapterId, onUse }: { chapterId: string; onUse: (
         ))}
         {used !== null && (
           <p className="text-xs text-zinc-500">
-            Adegan usulan ditambahkan di bawah sebagai &quot;Dari usulan AI&quot;. Edit sesukamu, atau ubah jadi Detail.
+            Adegan usulan ditambahkan di bawah sebagai &quot;Dari usulan AI&quot;, lengkap dengan POV-nya. Edit sesukamu, atau
+            ubah jadi Detail.
           </p>
         )}
       </div>

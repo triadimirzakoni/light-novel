@@ -5,6 +5,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { streamBeat } from "@/lib/ai/api-client";
 import { countWords, htmlToText, validateForgeStream } from "@/lib/text";
 import type { BeatDTO } from "@/lib/story/types";
+import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
 import { ProseView } from "../ProseEditor";
 
 const INPUT_LABEL = { DETAIL: "Detail", OUTLINE: "Garis besar", AI_SUGGESTED: "Usulan AI" } as const;
@@ -15,6 +16,7 @@ export function ForgeStep({
   prose,
   locked,
   hasLaterWork,
+  staleBeats,
   onBeatsForged,
   onNext,
 }: {
@@ -24,6 +26,7 @@ export function ForgeStep({
   locked: boolean;
   /** true bila chapter sudah melewati forge (ada review/revisi/editan yang akan tertimpa). */
   hasLaterWork: boolean;
+  staleBeats: Set<number>;
   onBeatsForged: (beats: BeatDTO[]) => Promise<void>;
   onNext: () => void;
 }) {
@@ -47,7 +50,8 @@ export function ForgeStep({
     const previousProse = htmlToText(current.slice(0, index).map((b) => b.forged).join(""));
     let out = "";
     setStreaming({ index, text: "" });
-    const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input }, (chunk) => {
+    const position = scenePosition(current, index);
+    const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input, position }, (chunk) => {
       out += chunk;
       setStreaming({ index, text: out });
     });
@@ -62,6 +66,7 @@ export function ForgeStep({
       return null;
     }
     const next = current.map((b, j) => (j === index ? { ...b, forged: check.html } : b));
+    rememberForged(chapterId, next[index]);
     await onBeatsForged(next);
     return next;
   };
@@ -78,7 +83,10 @@ export function ForgeStep({
   };
 
   const busy = streaming !== null;
-  const pendingIdx = beats.map((b, i) => (b.content.trim() && !b.forged ? i : -1)).filter((i) => i >= 0);
+  const pendingIdx = beats
+    .map((b, i) => (b.content.trim() && (!b.forged || staleBeats.has(i)) ? i : -1))
+    .filter((i) => i >= 0);
+  const staleCount = pendingIdx.filter((i) => beats[i].forged).length;
   const isLegacy = beats.every((b) => !b.content.trim()) && prose.trim();
 
   return (
@@ -97,7 +105,7 @@ export function ForgeStep({
           className="flex items-center gap-2 rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-40"
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-          Forge {pendingIdx.length} adegan yang belum
+          Forge {pendingIdx.length} adegan {staleCount ? `(${staleCount} berubah sejak forge)` : "yang belum"}
         </button>
       )}
       {error && <p className="text-sm text-red-400">{error}</p>}
@@ -107,6 +115,9 @@ export function ForgeStep({
           <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
             <span className="text-sm font-semibold text-emerald-500">Adegan {i + 1}</span>
             <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">{INPUT_LABEL[b.input]}</span>
+            {staleBeats.has(i) && (
+              <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-300">Perlu Forge ulang</span>
+            )}
             {!locked && b.content.trim() && (
               <button
                 onClick={() => run([i])}

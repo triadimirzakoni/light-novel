@@ -169,6 +169,11 @@ model Chapter {
   memory       ChapterMemory?
   versions     ChapterVersion[]
   stateChanges StateChange[]
+
+  /// Konteks cerita: chapter FINAL per proyek.
+  @@index([projectId, step])
+  /// Urutan chapter di dalam sub-arc.
+  @@index([subArcId, order])
 }
 
 /// Satu adegan di dalam chapter.

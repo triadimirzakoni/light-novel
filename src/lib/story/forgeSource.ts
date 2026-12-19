@@ -84,7 +84,9 @@ export function scenePosition(beats: BeatDTO[], index: number) {
   return {
     index: k + 1,
     total: filled.length,
-    upcoming: filled.slice(k + 1).map((x) => x.b.content.trim().slice(0, 300)),
+    // Garis besar adegan berikutnya utuh (sampai 1200 karakter): Forge harus tahu persis apa yang
+    // BELUM boleh ditulis, supaya kejadian adegan berikutnya tidak ditarik ke adegan ini.
+    upcoming: filled.slice(k + 1).map((x) => x.b.content.trim().slice(0, 1200)),
   };
 }
 

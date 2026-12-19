@@ -2,12 +2,11 @@
 
 import { useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
-import { streamBeat } from "@/lib/ai/api-client";
-import { streamErrorText } from "@/lib/ai/errors";
-import { countWords, htmlToText, validateForgeStream } from "@/lib/text";
+import { forgeScene } from "@/lib/ai/forgeScene";
+import { countWords } from "@/lib/text";
 import { lengthStatus } from "@/lib/story/length";
 import type { BeatDTO } from "@/lib/story/types";
-import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
+import { rememberForged } from "@/lib/story/forgeSource";
 import { ProseView } from "../ProseEditor";
 
 const INPUT_LABEL = { DETAIL: "Detail", OUTLINE: "Garis besar", AI_SUGGESTED: "Usulan AI" } as const;
@@ -49,23 +48,15 @@ export function ForgeStep({
   const forgeOne = async (current: BeatDTO[], index: number): Promise<BeatDTO[] | null> => {
     const beat = current[index];
     if (!beat.content.trim()) return current;
-    const previousProse = htmlToText(current.slice(0, index).map((b) => b.forged).join(""));
-    let out = "";
     setStreaming({ index, text: "" });
-    const position = scenePosition(current, index);
-    const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input, position }, (chunk) => {
-      out += chunk;
-      setStreaming({ index, text: out });
-    });
+    const check = await forgeScene(current, index, chapterId, (text) => setStreaming({ index, text }));
     setStreaming(null);
-    if (!ok) {
-      setError(`Adegan ${index + 1} gagal di-forge: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Hasil lama (bila ada) tidak diubah.`);
+    if (!check.ok) {
+      setError(`Adegan ${index + 1} gagal di-forge: ${check.error} Hasil lama (bila ada) tidak diubah.`);
       return null;
     }
-    const check = validateForgeStream(out);
-    if (!check.ok) {
-      setError(`Adegan ${index + 1}: ${check.error}`);
-      return null;
+    if (check.stillRepeats) {
+      setError(`Adegan ${index + 1} masih mengulang kejadian adegan sebelumnya walau sudah di-forge ulang. Cek dan pangkas di Review Kamu.`);
     }
     const next = current.map((b, j) => (j === index ? { ...b, forged: check.html } : b));
     rememberForged(chapterId, next[index]);

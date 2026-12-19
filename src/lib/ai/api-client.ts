@@ -51,7 +51,15 @@ async function streamFrom(url: string, payload: unknown, onChunk: (text: string)
 }
 
 export function streamBeat(
-  args: { draft: string; previousProse: string; chapterId: string; input: BeatInputKey; position?: ScenePosition },
+  args: {
+    draft: string;
+    previousProse: string;
+    chapterId: string;
+    input: BeatInputKey;
+    position?: ScenePosition;
+    /** Percobaan ulang: bagian yang sudah terjadi dan tidak boleh ditulis lagi. */
+    repeated?: string[];
+  },
   onChunk: (text: string) => void,
 ) {
   return streamFrom("/api/ai/forge", args, onChunk, "Forge");

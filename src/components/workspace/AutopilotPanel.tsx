@@ -4,13 +4,14 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { AlertTriangle, Check, Loader2, Rocket, RotateCcw, Square } from "lucide-react";
-import { requestReview, streamBeat, streamRevision } from "@/lib/ai/api-client";
+import { requestReview, streamRevision } from "@/lib/ai/api-client";
+import { forgeScene } from "@/lib/ai/forgeScene";
 import { streamErrorText } from "@/lib/ai/errors";
-import { htmlToParagraphs, htmlToText, validateForgeStream, validateRevisionStream } from "@/lib/text";
+import { htmlToParagraphs, validateRevisionStream } from "@/lib/text";
 import { AUTO_REVISE_CATEGORIES, type BeatDTO, type ChapterStepKey, type ReviewState } from "@/lib/story/types";
-import { rememberForged, scenePosition } from "@/lib/story/forgeSource";
+import { rememberForged } from "@/lib/story/forgeSource";
 import { buildRevisionNotes } from "./steps/ReviseStep";
-import { withLanguageNotes } from "@/lib/story/checks";
+import { withLocalNotes } from "@/lib/story/checks";
 
 export type AutopilotHandle = { run: () => void };
 
@@ -199,22 +200,11 @@ export function AutopilotPanel({
         setForgeProgress({ done: forgedDone, total: totalBeats, state: "running" });
         push(`Forge adegan ${i + 1}…`);
         beginStage(`Forge adegan ${forgedDone + 1}/${totalBeats}`, "biasanya 30-60 detik per adegan");
-        const previousProse = htmlToText(current.slice(0, i).map((b) => b.forged).join(""));
-        let out = "";
-        const position = scenePosition(current, i);
-        const ok = await streamBeat({ draft: beat.content, previousProse, chapterId, input: beat.input, position }, (c) => {
-          out += c;
-        });
-        const check = ok ? validateForgeStream(out) : null;
-        if (!ok || !check || !check.ok) {
+        const check = await forgeScene(current, i, chapterId);
+        if (!check.ok) {
           setForgeProgress({ done: forgedDone, total: totalBeats, state: "error" });
           setHasError(true);
-          return settle(
-            "error",
-            check && !check.ok
-              ? `Adegan ${i + 1}: ${check.error}`
-              : `Adegan ${i + 1} gagal di-forge: ${streamErrorText(out) ?? "penyebab tidak diketahui"}. Autopilot berhenti.`,
-          );
+          return settle("error", `Adegan ${i + 1} gagal di-forge: ${check.error} Autopilot berhenti.`);
         }
         current = current.map((b, j) => (j === i ? { ...b, forged: check.html } : b));
         rememberForged(chapterId, current[i]);
@@ -222,7 +212,16 @@ export function AutopilotPanel({
         forgedDone += 1;
         await onBeatForged(current);
         setForgeProgress({ done: forgedDone, total: totalBeats, state: "running" });
-        settle("done", `Adegan ${i + 1} selesai (${check.words} kata)`);
+        settle(
+          "done",
+          `Adegan ${i + 1} selesai (${check.words} kata)${
+            check.stillRepeats
+              ? " — masih mengulang adegan sebelumnya, dicatat untuk kamu cek"
+              : check.retried
+                ? " — sempat mengulang adegan sebelumnya, sudah di-forge ulang"
+                : ""
+          }`,
+        );
       }
 
       const composed = current.map((b) => b.forged).filter(Boolean).join("");
@@ -265,7 +264,7 @@ export function AutopilotPanel({
           return settle("error", res.error ?? "Review AI gagal. Autopilot berhenti.");
         }
         reviewed = {
-          notes: withLanguageNotes(res.notes, paragraphs).map((n) => ({
+          notes: withLocalNotes(res.notes, paragraphs).map((n) => ({
             ...n,
             quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
           })),

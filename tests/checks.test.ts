@@ -55,3 +55,30 @@ test("naskah asli: ch1-5 bersih (0 tanda palsu), ch6 menandai dialog Indonesia",
   assert.equal(ch6.length, 1);
   assert.match(ch6[0].excerpt, /Lantai ini/);
 });
+
+test("adegan yang mengulang adegan sebelumnya tertangkap (kemiripan atau dialog sama)", async () => {
+  const { sceneOverlap, findRepeats } = await import("@/lib/story/checks");
+  const previous = [
+    "The interior of the iron carriage was a hollowed-out ribcage of rot, its benches split and furred with grey mould.",
+    '"That black filth will cover this floor soon enough, hunter," the robed youth said.',
+  ];
+  const next = [
+    "Inside, the iron carriage was a hollowed-out ribcage of rot, the benches split and furred with grey mould and dust.",
+    '"That black filth will cover this floor soon enough, hunter," he repeated.',
+    "Something heavy landed on the roof.",
+  ];
+  assert.deepEqual(sceneOverlap(previous, next).map((h) => h.next), [0, 1]);
+  const chapter = [...previous, "Julian ran.", "Kael swung.", "Elara hid.", ...next];
+  const blocks = findRepeats(chapter);
+  assert.equal(blocks.length, 1);
+  assert.deepEqual([blocks[0].from, blocks[0].to], [5, 6]);
+});
+
+test("naskah asli: tidak ada blok ganda palsu di ch1 dan ch3-5; ch6 sebelum revisi tertangkap", { skip: !hasNaskah }, async () => {
+  const { findRepeats } = await import("@/lib/story/checks");
+  const all = readFileSync("docs/naskah/ch1-5.txt", "utf8").split(/(?==== Chapter)/);
+  const load = (s: string) => s.split(/\n+/).map((p) => p.trim()).filter((p) => p && !p.startsWith("==="));
+  for (const i of [0, 2, 3, 4]) assert.equal(findRepeats(load(all[i])).length, 0, `chapter ${i + 1}`);
+  const before = load(readFileSync("docs/naskah/ch6.txt", "utf8").split("=== CHAPTER 6 SEBELUM REVISI AI ===")[1]);
+  assert.ok(findRepeats(before).length >= 1);
+});

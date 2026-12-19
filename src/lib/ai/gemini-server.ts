@@ -241,12 +241,28 @@ export function povBlock(pov: string): string {
   return `[POV CHARACTER OF THIS SCENE]: ${pov}. Write in close third person through ${pov} only. The narrator knows only what ${pov} has seen, heard or been told; everyone else is shown from the outside. Never write the word "POV" or this instruction in the prose.\n\n`;
 }
 
+/** Dua paragraf terakhir adegan sebelumnya: adegan baru mulai tepat setelahnya, tanpa mengulang. */
+function continueBlock(previousProse: string): string {
+  const paras = previousProse.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paras.length) return "";
+  return `[CONTINUE FROM — the previous scene of this chapter ended with these lines]:\n${paras.slice(-2).join("\n\n")}\n\nStart this scene right AFTER them. Do not re-describe the setting, re-introduce anyone, or replay any action, sound, wound or line of dialogue already shown in the story above. Their physical consequences (injuries, exhaustion, damage) must still be felt.\n\n---\n\n`;
+}
+
+/** Percobaan ulang setelah Forge mengulang kejadian lama: tunjukkan bagian yang tidak boleh ditulis lagi. */
+function repeatBlock(repeated: string[]): string {
+  if (!repeated.length) return "";
+  return `[YOUR FIRST ATTEMPT AT THIS SCENE REPEATED EVENTS THAT ALREADY HAPPENED. These passages are already in the story; do NOT write them, or any variation of them, again]:\n${repeated
+    .map((r) => `- ${r}`)
+    .join("\n")}\n\n---\n\n`;
+}
+
 export function streamProse(
   draft: string,
   previousProse: string,
   chapterId?: string,
   input: BeatInputKey = "DETAIL",
   position?: ScenePosition,
+  repeated: string[] = [],
 ) {
   return toStream(async function* () {
     if (isFakeAI()) {
@@ -259,13 +275,14 @@ export function streamProse(
       generationConfig: { temperature: 0.7, topP: 0.9 },
     });
 
-    // Ambil 3000 karakter terakhir agar AI menyambung cerita, bukan mengulang.
-    // Adegan pertama sebuah chapter menyambung dari akhir chapter sebelumnya.
-    const context = previousProse.trim() || (chapterId ? await getPreviousChapterTail(chapterId) : "");
+    // Adegan berikutnya di chapter yang sama: adegan-adegan sebelumnya (6000 karakter terakhir).
+    // Adegan pertama: akhir chapter sebelumnya, lebih panjang (8000) supaya luka dan posisi tokoh terbawa.
+    const sameChapter = previousProse.trim();
+    const context = sameChapter || (chapterId ? await getPreviousChapterTail(chapterId) : "");
     const scene = splitPov(draft);
-    const beat = `${positionBlock(position)}${povBlock(scene.pov)}${BEAT_HEADERS[input]}:\n${scene.draft}`;
+    const beat = `${positionBlock(position)}${povBlock(scene.pov)}${sameChapter ? continueBlock(sameChapter) : ""}${repeatBlock(repeated)}${BEAT_HEADERS[input]}:\n${scene.draft}`;
     const finalPrompt = context.trim()
-      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(-3000)}\n\n---\n\n${beat}`
+      ? `[PREVIOUS STORY CONTEXT - DO NOT REWRITE THIS, JUST READ FOR FLOW AND CONTINUITY]:\n${context.slice(sameChapter ? -6000 : -8000)}\n\n---\n\n${beat}`
       : beat;
 
     const result = await model.generateContentStream(finalPrompt);
@@ -413,12 +430,13 @@ export async function reviewChapter(paragraphs: string[], chapterId?: string, re
       },
     },
   });
-  const previous = chapterId ? await getPreviousChapters(chapterId, 2, 8000) : [];
+  // Chapter sebelumnya dikirim utuh (sampai 30.000 karakter per chapter): luka, posisi, dan siapa yang
+  // sudah dikenal sering ada di tengah chapter, bukan di awal atau akhir.
+  const previous = chapterId ? await getPreviousChapters(chapterId, 2, 30_000) : [];
   const prevBlock = previous.length
-    ? `[PREVIOUS CHAPTERS — for POV knowledge boundary]:\n\n${previous
+    ? `[PREVIOUS CHAPTERS — for continuity (injuries, positions, weapons, who is where) and the POV knowledge boundary. The chapter under review must continue exactly from where the last one ends]:\n\n${previous
         .map((c) => `### ${c.title}\n${c.text}`)
-        .join("\n\n")
-        .slice(-16_000)}\n\n`
+        .join("\n\n")}\n\n`
     : "";
   const numbered = paragraphs.map((p, i) => `[P${i + 1}] ${p}`).join("\n\n");
   // Catatan yang dimatikan penulis di review sebelumnya: jangan diulang.

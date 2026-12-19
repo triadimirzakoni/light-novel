@@ -6,7 +6,7 @@ import { requestReview } from "@/lib/ai/api-client";
 import { htmlToParagraphs } from "@/lib/text";
 import type { ReviewNote, ReviewState } from "@/lib/story/types";
 import { isReviewStale } from "@/lib/story/review";
-import { withLanguageNotes } from "@/lib/story/checks";
+import { withLocalNotes } from "@/lib/story/checks";
 
 export const CATEGORY_LABEL: Record<ReviewNote["category"], string> = {
   LORE: "Lore",
@@ -63,7 +63,7 @@ export function ReviewStep({
       setError(res.error ?? "Review AI gagal.");
       return;
     }
-    const notes = withLanguageNotes(res.notes, paragraphs).map((n) => ({
+    const notes = withLocalNotes(res.notes, paragraphs).map((n) => ({
       ...n,
       quote: n.paragraph && paragraphs[n.paragraph - 1] ? paragraphs[n.paragraph - 1].slice(0, 160) : undefined,
     }));

@@ -10,13 +10,23 @@ export const maxDuration = 300;
 const INPUTS: BeatInputKey[] = ["DETAIL", "OUTLINE", "AI_SUGGESTED"];
 
 export async function POST(request: Request) {
-  const body = await readBody<{ draft: string; previousProse: string; chapterId?: unknown; input?: unknown; position?: unknown }>(request, [
+  const body = await readBody<{
+    draft: string;
+    previousProse: string;
+    chapterId?: unknown;
+    input?: unknown;
+    position?: unknown;
+    repeated?: unknown;
+  }>(request, [
     "draft",
     "previousProse",
   ]);
   if (body instanceof Response) return body;
   const input = INPUTS.includes(body.input as BeatInputKey) ? (body.input as BeatInputKey) : "DETAIL";
-  return new Response(streamProse(body.draft, body.previousProse, optionalId(body.chapterId), input, readPosition(body.position)), {
+  const repeated = Array.isArray(body.repeated)
+    ? body.repeated.filter((r): r is string => typeof r === "string").slice(0, 6).map((r) => r.slice(0, 400))
+    : [];
+  return new Response(streamProse(body.draft, body.previousProse, optionalId(body.chapterId), input, readPosition(body.position), repeated), {
     headers: textStreamHeaders,
   });
 }
@@ -30,5 +40,5 @@ function readPosition(value: unknown): ScenePosition | undefined {
   const t = total as number;
   if (i < 1 || t < i || t > 100) return undefined;
   const list = Array.isArray(upcoming) ? upcoming.filter((u): u is string => typeof u === "string") : [];
-  return { index: i, total: t, upcoming: list.slice(0, 20).map((u) => u.slice(0, 400)) };
+  return { index: i, total: t, upcoming: list.slice(0, 20).map((u) => u.slice(0, 1200)) };
 }
